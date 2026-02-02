@@ -1,8 +1,19 @@
 //! Brains Core - Domain model and retrieval logic for the Brains memory system.
 
+pub mod cue;
+pub mod edge;
 pub mod error;
+pub mod evidence;
+pub mod id;
+pub mod note;
 
+// Re-exports
+pub use cue::Cue;
+pub use edge::{Edge, EdgeType};
 pub use error::Error;
+pub use evidence::{Evidence, EvidenceKind};
+pub use id::{CueId, EdgeId, EvidenceId, NoteId};
+pub use note::{Note, NoteLocation};
 
 /// Result type alias using brains-core Error
 pub type Result<T> = std::result::Result<T, Error>;
