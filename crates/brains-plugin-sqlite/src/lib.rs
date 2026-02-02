@@ -1,6 +1,7 @@
 //! SQLite storage plugin for Brains
 
 mod connection;
+mod cue_notes;
 mod cues;
 mod error;
 mod migrations;
