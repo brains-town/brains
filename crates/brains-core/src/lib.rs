@@ -6,14 +6,16 @@ pub mod error;
 pub mod evidence;
 pub mod id;
 pub mod note;
+pub mod storage;
 
 // Re-exports
 pub use cue::Cue;
-pub use edge::{Edge, EdgeType};
+pub use edge::{Edge, EdgeType, NodeType};
 pub use error::Error;
 pub use evidence::{Evidence, EvidenceKind};
 pub use id::{CueId, EdgeId, EvidenceId, NoteId};
 pub use note::{Note, NoteLocation};
+pub use storage::{CueFilter, NoteFilter, Storage};
 
 /// Result type alias using brains-core Error
 pub type Result<T> = std::result::Result<T, Error>;
