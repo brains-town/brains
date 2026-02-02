@@ -3,6 +3,7 @@
 mod connection;
 mod error;
 mod migrations;
+mod notes;
 
 pub use connection::SqliteStorage;
 pub use error::SqliteError;
