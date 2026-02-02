@@ -1,6 +1,6 @@
 //! SQLite connection management
 
-use crate::{error::SqliteError, Result};
+use crate::{error::SqliteError, migrations, Result};
 use parking_lot::Mutex;
 use rusqlite::Connection;
 use std::path::Path;
@@ -61,7 +61,8 @@ impl SqliteStorage {
     /// Returns error if migrations fail
     pub fn init(&self) -> Result<()> {
         info!("Initializing database...");
-        // Migrations will be added in phase-2
+        let conn = self.conn.lock();
+        migrations::run(&conn)?;
         info!("Database initialized");
         Ok(())
     }
