@@ -1,0 +1,11 @@
+[package]
+name = "brains-plugin-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Graph index plugin for Brains"
+
+[lints]
+workspace = true
+
+[dependencies]

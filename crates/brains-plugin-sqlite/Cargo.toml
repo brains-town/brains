@@ -1,0 +1,11 @@
+[package]
+name = "brains-plugin-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SQLite storage plugin for Brains"
+
+[lints]
+workspace = true
+
+[dependencies]

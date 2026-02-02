@@ -1,0 +1,11 @@
+[package]
+name = "brains-plugin-traits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Plugin trait interfaces for Brains"
+
+[lints]
+workspace = true
+
+[dependencies]

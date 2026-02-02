@@ -1,0 +1,11 @@
+[package]
+name = "brains-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rust SDK for building Brains plugins"
+
+[lints]
+workspace = true
+
+[dependencies]

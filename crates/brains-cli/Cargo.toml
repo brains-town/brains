@@ -1,0 +1,18 @@
+[package]
+name = "brains-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Brains CLI - Command-line interface for memory operations"
+
+[[bin]]
+name = "brains"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+brains-core = { path = "../brains-core" }
+
+[dev-dependencies]

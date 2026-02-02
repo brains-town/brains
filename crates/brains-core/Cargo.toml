@@ -1,0 +1,13 @@
+[package]
+name = "brains-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core domain model and retrieval logic for Brains"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]

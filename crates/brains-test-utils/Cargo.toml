@@ -1,0 +1,11 @@
+[package]
+name = "brains-test-utils"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Testing utilities for Brains"
+
+[lints]
+workspace = true
+
+[dependencies]
