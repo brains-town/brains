@@ -9,3 +9,17 @@ description = "SQLite storage plugin for Brains"
 workspace = true
 
 [dependencies]
+brains-plugin-traits = { path = "../brains-plugin-traits" }
+async-trait = "0.1"  # Will be filled by cargo add
+rusqlite = { version = "0.33", features = ["bundled"] }
+thiserror = "2.0"
+tracing = "0.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1.49", features = ["sync"] }
+parking_lot = "0.12"
+
+[dev-dependencies]
+tempfile = "3.14"
+tokio = { version = "1.49", features = ["full", "test-util"] }
