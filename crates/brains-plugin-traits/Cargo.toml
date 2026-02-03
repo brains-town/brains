@@ -9,7 +9,7 @@ description = "Plugin trait interfaces for Brains"
 workspace = true
 
 [dependencies]
-async-trait = "0.1"
-thiserror = "2.0"
-serde = { version = "1.0", features = ["derive"] }
-chrono = { version = "0.4", features = ["serde"] }
+async-trait = "0.1.89"
+thiserror = "2.0.18"
+serde = { version = "1.0.228", features = ["derive"] }
+chrono = { version = "0.4.43", features = ["serde"] }
