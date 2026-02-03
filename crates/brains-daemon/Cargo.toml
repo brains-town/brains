@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 anyhow = "1.0.100"
 brains-core = { path = "../brains-core" }
+brains-plugin-traits = { path = "../brains-plugin-traits" }
 brains-plugin-sqlite = { version = "0.1.0", path = "../brains-plugin-sqlite" }
 dirs = "6.0.0"
 hyper-util = { version = "0.1", features = ["tokio"] }

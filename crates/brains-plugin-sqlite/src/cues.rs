@@ -88,6 +88,42 @@ impl SqliteStorage {
         .await
     }
 
+    /// Search cues by prefix (matches cue text or aliases).
+    pub async fn search_cues(&self, query: &str, limit: usize) -> Result<Vec<CueRecord>> {
+        let query = format!("{query}%");
+        self.with_conn(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT cues.id, cues.text, cues.canonical, cues.confidence, \
+                        cues.created_at, cues.last_accessed, cues.access_count
+                 FROM cues
+                 LEFT JOIN cue_aliases ON cue_aliases.canonical_cue_id = cues.id
+                 WHERE cues.text LIKE ?1 OR cue_aliases.alias LIKE ?1
+                 ORDER BY cues.text
+                 LIMIT ?2",
+            )?;
+
+            let rows = stmt.query_map(params![query, limit as i64], |row| {
+                Ok(CueRecord {
+                    id: row.get(0)?,
+                    text: row.get(1)?,
+                    canonical: row.get(2)?,
+                    confidence: row.get(3)?,
+                    created_at: row.get(4)?,
+                    last_accessed: row.get(5)?,
+                    access_count: row.get::<_, i64>(6)? as u64,
+                })
+            })?;
+
+            let mut cues = Vec::new();
+            for row in rows {
+                cues.push(row?);
+            }
+
+            Ok(cues)
+        })
+        .await
+    }
+
     /// Update an existing cue
     pub async fn update_cue(&self, cue: &CueRecord) -> Result<()> {
         let cue = cue.clone();

@@ -3,20 +3,24 @@
 use crate::proto::{
     self,
     brains_service_server::BrainsService,
+    AddCueAliasRequest,
     AddNoteRequest,
     ArchiveNoteRequest,
     DeleteNoteRequest,
     GetNoteRequest,
     HealthRequest,
     PromoteNoteRequest,
+    SearchCuesRequest,
     UpdateNoteRequest,
+    UpsertCueRequest,
 };
-use brains_core::storage::{note_from_record, note_to_record};
-use brains_core::{CueId, Note, NoteLocation};
+use brains_core::storage::{cue_from_record, cue_to_record, note_from_record, note_to_record};
+use brains_core::{Cue, CueId, Note, NoteId, NoteLocation};
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
+use brains_plugin_traits::CueRecord;
 use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
@@ -48,6 +52,61 @@ impl BrainsServiceImpl {
             .map_err(map_sqlite_error)?;
         note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
         Ok(note)
+    }
+
+    async fn load_cue(&self, cue_id: &str) -> Result<Cue, Status> {
+        let record = self
+            .storage
+            .get_cue(cue_id)
+            .await
+            .map_err(map_sqlite_error)?;
+        let record = record.ok_or_else(|| Status::not_found("cue not found"))?;
+        self.build_cue(record).await
+    }
+
+    async fn build_cue(&self, record: CueRecord) -> Result<Cue, Status> {
+        let mut cue = cue_from_record(record).map_err(map_core_error)?;
+        let aliases = self
+            .storage
+            .get_cue_aliases(cue.id.as_str())
+            .await
+            .map_err(map_sqlite_error)?;
+        let note_ids = self
+            .storage
+            .get_notes_for_cue(cue.id.as_str())
+            .await
+            .map_err(map_sqlite_error)?;
+        cue.aliases = aliases;
+        cue.note_ids = note_ids.into_iter().map(NoteId::from_string).collect();
+        Ok(cue)
+    }
+
+    async fn ensure_cue(&self, text: &str) -> Result<Cue, Status> {
+        if let Some(record) = self
+            .storage
+            .get_cue_by_text(text)
+            .await
+            .map_err(map_sqlite_error)?
+        {
+            return self.build_cue(record).await;
+        }
+
+        if let Some(cue_id) = self
+            .storage
+            .find_cue_by_alias(text)
+            .await
+            .map_err(map_sqlite_error)?
+        {
+            return self.load_cue(&cue_id).await;
+        }
+
+        let cue = Cue::new(text);
+        self.storage
+            .insert_cue(&cue_to_record(&cue).map_err(map_core_error)?)
+            .await
+            .map_err(map_sqlite_error)?;
+
+        Ok(cue)
     }
 
     fn validate_required(value: &str, field: &str) -> Result<(), Status> {
@@ -82,6 +141,24 @@ impl BrainsService for BrainsServiceImpl {
             .insert_note(&note_to_record(&note).map_err(map_core_error)?)
             .await
             .map_err(map_sqlite_error)?;
+
+        let mut cue_ids = Vec::new();
+        let mut seen = HashSet::new();
+        for cue_text in req.cue_texts {
+            if cue_text.trim().is_empty() {
+                continue;
+            }
+            if !seen.insert(cue_text.clone()) {
+                continue;
+            }
+            let cue = self.ensure_cue(&cue_text).await?;
+            self.storage
+                .link_cue_note(cue.id.as_str(), note.id.as_str())
+                .await
+                .map_err(map_sqlite_error)?;
+            cue_ids.push(cue.id);
+        }
+        note.cue_ids = cue_ids;
 
         Ok(Response::new(note_to_proto(&note)))
     }
@@ -177,37 +254,123 @@ impl BrainsService for BrainsServiceImpl {
 
     async fn upsert_cue(
         &self,
-        _request: Request<proto::UpsertCueRequest>,
+        request: Request<UpsertCueRequest>,
     ) -> Result<Response<proto::Cue>, Status> {
-        Err(Status::unimplemented("upsert_cue is not implemented yet"))
+        let req = request.into_inner();
+        Self::validate_required(&req.text, "text")?;
+
+        let mut cue = if let Some(record) = self
+            .storage
+            .get_cue_by_text(&req.text)
+            .await
+            .map_err(map_sqlite_error)?
+        {
+            self.build_cue(record).await?
+        } else {
+            Cue::new(&req.text)
+        };
+
+        for alias in req.aliases {
+            cue.add_alias(alias);
+        }
+
+        let record = cue_to_record(&cue).map_err(map_core_error)?;
+        if self
+            .storage
+            .get_cue(cue.id.as_str())
+            .await
+            .map_err(map_sqlite_error)?
+            .is_some()
+        {
+            self.storage
+                .update_cue(&record)
+                .await
+                .map_err(map_sqlite_error)?;
+        } else {
+            self.storage
+                .insert_cue(&record)
+                .await
+                .map_err(map_sqlite_error)?;
+        }
+
+        for alias in &cue.aliases {
+            self.storage
+                .add_cue_alias(cue.id.as_str(), alias)
+                .await
+                .map_err(map_sqlite_error)?;
+        }
+
+        let cue = self.load_cue(cue.id.as_str()).await?;
+        Ok(Response::new(cue_to_proto(&cue)))
     }
 
     async fn add_cue_alias(
         &self,
-        _request: Request<proto::AddCueAliasRequest>,
+        request: Request<AddCueAliasRequest>,
     ) -> Result<Response<proto::Cue>, Status> {
-        Err(Status::unimplemented("add_cue_alias is not implemented yet"))
+        let req = request.into_inner();
+        Self::validate_required(&req.cue_id, "cue_id")?;
+        Self::validate_required(&req.alias, "alias")?;
+        let _cue = self.load_cue(&req.cue_id).await?;
+        self.storage
+            .add_cue_alias(&req.cue_id, &req.alias)
+            .await
+            .map_err(map_sqlite_error)?;
+        let cue = self.load_cue(&req.cue_id).await?;
+        Ok(Response::new(cue_to_proto(&cue)))
     }
 
     async fn link_cue_note(
         &self,
-        _request: Request<proto::LinkCueNoteRequest>,
+        request: Request<proto::LinkCueNoteRequest>,
     ) -> Result<Response<prost_types::Empty>, Status> {
-        Err(Status::unimplemented("link_cue_note is not implemented yet"))
+        let req = request.into_inner();
+        Self::validate_required(&req.cue_id, "cue_id")?;
+        Self::validate_required(&req.note_id, "note_id")?;
+        self.storage
+            .link_cue_note(&req.cue_id, &req.note_id)
+            .await
+            .map_err(map_sqlite_error)?;
+        Ok(Response::new(prost_types::Empty {}))
     }
 
     async fn unlink_cue_note(
         &self,
-        _request: Request<proto::UnlinkCueNoteRequest>,
+        request: Request<proto::UnlinkCueNoteRequest>,
     ) -> Result<Response<prost_types::Empty>, Status> {
-        Err(Status::unimplemented("unlink_cue_note is not implemented yet"))
+        let req = request.into_inner();
+        Self::validate_required(&req.cue_id, "cue_id")?;
+        Self::validate_required(&req.note_id, "note_id")?;
+        self.storage
+            .unlink_cue_note(&req.cue_id, &req.note_id)
+            .await
+            .map_err(map_sqlite_error)?;
+        Ok(Response::new(prost_types::Empty {}))
     }
 
     async fn search_cues(
         &self,
-        _request: Request<proto::SearchCuesRequest>,
+        request: Request<SearchCuesRequest>,
     ) -> Result<Response<proto::SearchCuesResponse>, Status> {
-        Err(Status::unimplemented("search_cues is not implemented yet"))
+        let req = request.into_inner();
+        let limit = if req.limit == 0 { 20 } else { req.limit as usize };
+        let query = req.query.trim();
+        if query.is_empty() {
+            return Ok(Response::new(proto::SearchCuesResponse { cues: Vec::new() }));
+        }
+
+        let records = self
+            .storage
+            .search_cues(query, limit)
+            .await
+            .map_err(map_sqlite_error)?;
+        let mut cues = Vec::new();
+        for record in records {
+            let cue = self.build_cue(record).await?;
+            cues.push(cue_to_proto(&cue));
+        }
+
+        Ok(Response::new(proto::SearchCuesResponse { cues }))
     }
 
     async fn search(
@@ -282,6 +445,24 @@ fn note_to_proto(note: &Note) -> proto::Note {
         updated_at: Some(timestamp_from_datetime(note.updated_at)),
         last_accessed: Some(timestamp_from_datetime(note.last_accessed)),
         access_count: note.access_count,
+    }
+}
+
+fn cue_to_proto(cue: &Cue) -> proto::Cue {
+    proto::Cue {
+        id: Some(proto::CueId { value: cue.id.to_string() }),
+        text: cue.text.clone(),
+        canonical: cue.canonical,
+        aliases: cue.aliases.clone(),
+        note_ids: cue
+            .note_ids
+            .iter()
+            .map(|note_id| proto::NoteId { value: note_id.to_string() })
+            .collect(),
+        confidence: cue.confidence,
+        created_at: Some(timestamp_from_datetime(cue.created_at)),
+        last_accessed: Some(timestamp_from_datetime(cue.last_accessed)),
+        access_count: cue.access_count,
     }
 }
 
