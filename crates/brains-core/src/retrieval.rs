@@ -150,10 +150,7 @@ pub fn keyword_candidates(matches: Vec<PluginKeywordMatch>) -> Vec<KeywordCandid
 /// Use the best cue match score as the cue component.
 #[must_use]
 pub fn best_cue_score(matches: &[CueMatch]) -> f64 {
-    matches
-        .iter()
-        .map(|m| m.score)
-        .fold(0.0, |acc, score| acc.max(score))
+    matches.iter().map(|m| m.score).fold(0.0, |acc, score| acc.max(score))
 }
 
 /// Combine cue and keyword scores with recency and confidence weights.

@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use brains_plugin_traits::{KeywordIndex, KeywordMatch, PluginError, Result};
 use parking_lot::Mutex;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::task::spawn_blocking;
@@ -93,11 +93,7 @@ impl KeywordIndex for FtsIndex {
             let rows = stmt.query_map(params![query, limit], |row| {
                 let raw_score: f64 = row.get(1)?;
                 let score = 1.0 / (1.0 + raw_score.max(0.0));
-                Ok(KeywordMatch {
-                    note_id: row.get(0)?,
-                    score,
-                    snippet: row.get(2)?,
-                })
+                Ok(KeywordMatch { note_id: row.get(0)?, score, snippet: row.get(2)? })
             })?;
 
             let mut matches = Vec::new();

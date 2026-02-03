@@ -1,6 +1,6 @@
-use brains_core::retrieval::cue_candidates;
 use brains_core::Cue;
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use brains_core::retrieval::cue_candidates;
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
 fn build_cues(count: usize) -> Vec<Cue> {
     let mut cues = Vec::with_capacity(count);
