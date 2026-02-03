@@ -4,9 +4,13 @@ use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
 use brains_core::storage::{
-    edge_from_record, edge_to_record, evidence_from_record, evidence_to_record,
+    edge_from_record, edge_to_record, evidence_from_record, evidence_to_record, note_from_record,
+    note_to_record,
 };
-use brains_core::{EdgeDecay, EvidenceKind, FileEvidenceResolver, UrlEvidenceResolver};
+use brains_core::{
+    ConfidenceDecay, ConfidencePolicy, EdgeDecay, EvidenceKind, FileEvidenceResolver,
+    UrlEvidenceResolver, confidence_from_evidence, decay_confidence,
+};
 use brains_plugin_fts::FtsIndex;
 use brains_plugin_git::GitEvidenceResolver;
 use brains_plugin_graph::SqliteGraphIndex;
@@ -53,6 +57,7 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     let graph = SqliteGraphIndex::new(&db_path)?;
     spawn_edge_decay_task(Arc::clone(&storage));
     spawn_evidence_validation_task(Arc::clone(&storage));
+    spawn_confidence_decay_task(Arc::clone(&storage));
 
     tracing::info!("brainsd started with db at {:?}", db_path);
 
@@ -161,6 +166,54 @@ async fn validate_evidence(storage: &SqliteStorage) -> anyhow::Result<()> {
 
 fn default_git_repo_path() -> Option<PathBuf> {
     std::env::var("BRAINS_GIT_REPO").ok().map(PathBuf::from)
+}
+
+fn spawn_confidence_decay_task(storage: Arc<SqliteStorage>) {
+    tokio::spawn(async move {
+        let mut ticker = interval(Duration::from_secs(12 * 60 * 60));
+        loop {
+            ticker.tick().await;
+            if let Err(error) = decay_confidence_for_notes(&storage).await {
+                tracing::error!("confidence decay failed: {error}");
+            }
+        }
+    });
+}
+
+async fn decay_confidence_for_notes(storage: &SqliteStorage) -> anyhow::Result<()> {
+    let policy = ConfidencePolicy::default();
+    let decay = ConfidenceDecay::default();
+    let now = Utc::now();
+    let mut offset = 0usize;
+    let page_size = 200usize;
+
+    loop {
+        let notes = storage.list_notes(page_size, offset).await?;
+        if notes.is_empty() {
+            break;
+        }
+
+        for record in notes {
+            let mut note = note_from_record(record)?;
+            let evidence_records = storage.list_evidence_for_note(note.id.as_str()).await?;
+            let mut evidence = Vec::with_capacity(evidence_records.len());
+            for record in evidence_records {
+                evidence.push(evidence_from_record(record)?);
+            }
+
+            let scored = confidence_from_evidence(&note, &evidence, policy);
+            let decayed = decay_confidence(scored, note.last_accessed, now, decay);
+            if (decayed - note.confidence).abs() > f64::EPSILON {
+                note.confidence = decayed;
+                note.updated_at = now;
+                storage.update_note(&note_to_record(&note)?).await?;
+            }
+        }
+
+        offset = offset.saturating_add(page_size);
+    }
+
+    Ok(())
 }
 
 /// Serve the gRPC service over a unix socket with graceful shutdown.
