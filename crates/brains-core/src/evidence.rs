@@ -41,19 +41,13 @@ impl Evidence {
     /// Create git commit evidence
     #[must_use]
     pub fn git_commit(repo: impl Into<String>, sha: impl Into<String>) -> Self {
-        Self::new(EvidenceKind::GitCommit {
-            repo: repo.into(),
-            sha: sha.into(),
-        })
+        Self::new(EvidenceKind::GitCommit { repo: repo.into(), sha: sha.into() })
     }
 
     /// Create file evidence
     #[must_use]
     pub fn file(path: impl Into<String>) -> Self {
-        Self::new(EvidenceKind::File {
-            path: path.into(),
-            hash: None,
-        })
+        Self::new(EvidenceKind::File { path: path.into(), hash: None })
     }
 
     /// Create URL evidence

@@ -36,9 +36,8 @@ impl SqliteStorage {
     pub async fn get_notes_for_cue(&self, cue_id: &str) -> Result<Vec<String>> {
         let cue_id = cue_id.to_string();
         self.with_conn(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT note_id FROM cue_notes WHERE cue_id = ?1 ORDER BY note_id",
-            )?;
+            let mut stmt =
+                conn.prepare("SELECT note_id FROM cue_notes WHERE cue_id = ?1 ORDER BY note_id")?;
             let rows = stmt.query_map(params![cue_id], |row| row.get(0))?;
 
             let mut note_ids = Vec::new();
@@ -55,9 +54,8 @@ impl SqliteStorage {
     pub async fn get_cues_for_note(&self, note_id: &str) -> Result<Vec<String>> {
         let note_id = note_id.to_string();
         self.with_conn(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT cue_id FROM cue_notes WHERE note_id = ?1 ORDER BY cue_id",
-            )?;
+            let mut stmt =
+                conn.prepare("SELECT cue_id FROM cue_notes WHERE note_id = ?1 ORDER BY cue_id")?;
             let rows = stmt.query_map(params![note_id], |row| row.get(0))?;
 
             let mut cue_ids = Vec::new();

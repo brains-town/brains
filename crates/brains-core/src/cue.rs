@@ -78,7 +78,7 @@ mod tests {
         let mut cue = Cue::new("test");
         cue.add_alias("alias1");
         cue.add_alias("alias1"); // duplicate
-        cue.add_alias("test");   // same as text
+        cue.add_alias("test"); // same as text
 
         assert_eq!(cue.aliases.len(), 1);
     }

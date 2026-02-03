@@ -1,8 +1,8 @@
 //! Edge CRUD operations
 
-use crate::{error::SqliteError, Result, SqliteStorage};
+use crate::{Result, SqliteStorage, error::SqliteError};
 use brains_plugin_traits::EdgeRecord;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
 impl SqliteStorage {
     /// Insert a new edge

@@ -3,8 +3,8 @@
 mod connection;
 mod cue_notes;
 mod cues;
-mod error;
 mod edges;
+mod error;
 mod migrations;
 mod notes;
 

@@ -6,17 +6,13 @@ use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter("brainsd=info")
-        .init();
+    tracing_subscriber::fmt().with_env_filter("brainsd=info").init();
 
-    let home = std::env::var("BRAINS_HOME")
-        .map(PathBuf::from)
-        .or_else(|_| {
-            dirs::home_dir()
-                .map(|path| path.join(".brains"))
-                .ok_or_else(|| anyhow::anyhow!("home directory not found"))
-        })?;
+    let home = std::env::var("BRAINS_HOME").map(PathBuf::from).or_else(|_| {
+        dirs::home_dir()
+            .map(|path| path.join(".brains"))
+            .ok_or_else(|| anyhow::anyhow!("home directory not found"))
+    })?;
 
     std::fs::create_dir_all(&home)?;
     std::fs::create_dir_all(home.join("sockets"))?;

@@ -1,6 +1,8 @@
 //! Storage abstraction for brains-core
 
-use crate::{Cue, CueId, Edge, EdgeId, EdgeType, Error, NodeType, Note, NoteId, NoteLocation, Result};
+use crate::{
+    Cue, CueId, Edge, EdgeId, EdgeType, Error, NodeType, Note, NoteId, NoteLocation, Result,
+};
 use async_trait::async_trait;
 use brains_plugin_traits::{CueRecord, EdgeRecord, NoteRecord};
 use chrono::{DateTime, TimeZone, Utc};
@@ -18,10 +20,7 @@ pub struct NoteFilter {
 impl NoteFilter {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            limit: 100,
-            ..Default::default()
-        }
+        Self { limit: 100, ..Default::default() }
     }
 
     #[must_use]
@@ -49,10 +48,7 @@ pub struct CueFilter {
 impl CueFilter {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            limit: 100,
-            ..Default::default()
-        }
+        Self { limit: 100, ..Default::default() }
     }
 
     #[must_use]
@@ -105,9 +101,7 @@ fn parse_note_location(raw: &str) -> Result<NoteLocation> {
         "working" => Ok(NoteLocation::Working),
         "archive" => Ok(NoteLocation::Archive),
         "vault" => Ok(NoteLocation::Vault),
-        other => Err(Error::InvalidInput(format!(
-            "invalid note location: {other}"
-        ))),
+        other => Err(Error::InvalidInput(format!("invalid note location: {other}"))),
     }
 }
 
@@ -115,9 +109,7 @@ fn parse_node_type(raw: &str) -> Result<NodeType> {
     match raw.to_lowercase().as_str() {
         "cue" => Ok(NodeType::Cue),
         "note" => Ok(NodeType::Note),
-        other => Err(Error::InvalidInput(format!(
-            "invalid node type: {other}"
-        ))),
+        other => Err(Error::InvalidInput(format!("invalid node type: {other}"))),
     }
 }
 
@@ -130,9 +122,7 @@ fn parse_edge_type(raw: &str) -> Result<EdgeType> {
         "depends_on" => Ok(EdgeType::DependsOn),
         "leads_to" => Ok(EdgeType::LeadsTo),
         "contradicts" => Ok(EdgeType::Contradicts),
-        other => Err(Error::InvalidInput(format!(
-            "invalid edge type: {other}"
-        ))),
+        other => Err(Error::InvalidInput(format!("invalid edge type: {other}"))),
     }
 }
 
@@ -174,8 +164,8 @@ pub fn note_to_record(note: &Note) -> Result<NoteRecord> {
 }
 
 pub fn note_from_record(record: NoteRecord) -> Result<Note> {
-    let metadata =
-        serde_json::from_str(&record.metadata_json).map_err(|e| Error::InvalidInput(e.to_string()))?;
+    let metadata = serde_json::from_str(&record.metadata_json)
+        .map_err(|e| Error::InvalidInput(e.to_string()))?;
 
     Ok(Note {
         id: NoteId::from_string(record.id),

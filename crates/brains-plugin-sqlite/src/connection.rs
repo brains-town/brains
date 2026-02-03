@@ -1,6 +1,6 @@
 //! SQLite connection management
 
-use crate::{error::SqliteError, migrations, Result};
+use crate::{Result, error::SqliteError, migrations};
 use parking_lot::Mutex;
 use rusqlite::Connection;
 use std::path::Path;
@@ -36,9 +36,7 @@ impl SqliteStorage {
              PRAGMA busy_timeout = 5000;",
         )?;
 
-        Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
-        })
+        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
     }
 
     /// Create an in-memory database (for testing)
@@ -50,9 +48,7 @@ impl SqliteStorage {
 
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
 
-        Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
-        })
+        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
     }
 
     /// Initialize the database (run migrations)
@@ -61,8 +57,8 @@ impl SqliteStorage {
     /// Returns error if migrations fail
     pub fn init(&self) -> Result<()> {
         info!("Initializing database...");
-        let conn = self.conn.lock();
-        migrations::run(&conn)?;
+        let mut conn = self.conn.lock();
+        migrations::run(&mut conn)?;
         info!("Database initialized");
         Ok(())
     }

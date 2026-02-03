@@ -11,7 +11,9 @@ pub mod storage;
 
 pub use error::PluginError;
 pub use evidence::EvidenceResolver;
-pub use index::{Direction, GraphIndex, KeywordIndex, KeywordMatch, Neighbor, VectorIndex, VectorMatch};
+pub use index::{
+    Direction, GraphIndex, KeywordIndex, KeywordMatch, Neighbor, VectorIndex, VectorMatch,
+};
 pub use records::{CueRecord, EdgeRecord, NoteRecord};
 pub use storage::Storage;
 

@@ -90,25 +90,14 @@ async fn cue_crud_and_aliases() {
     cue.text = "auth-failure".to_string();
     storage.update_cue(&cue).await.expect("update cue");
 
-    let fetched = storage.get_cue_by_text("auth-failure")
-        .await
-        .expect("get cue by text");
+    let fetched = storage.get_cue_by_text("auth-failure").await.expect("get cue by text");
     assert!(fetched.is_some());
 
-    storage
-        .add_cue_alias("cue_1", "login-bug")
-        .await
-        .expect("add alias");
-    let aliases = storage
-        .get_cue_aliases("cue_1")
-        .await
-        .expect("get aliases");
+    storage.add_cue_alias("cue_1", "login-bug").await.expect("add alias");
+    let aliases = storage.get_cue_aliases("cue_1").await.expect("get aliases");
     assert_eq!(aliases, vec!["login-bug".to_string()]);
 
-    let alias_lookup = storage
-        .find_cue_by_alias("login-bug")
-        .await
-        .expect("find by alias");
+    let alias_lookup = storage.find_cue_by_alias("login-bug").await.expect("find by alias");
     assert_eq!(alias_lookup.as_deref(), Some("cue_1"));
 }
 
@@ -123,29 +112,17 @@ async fn cue_note_linking_and_cascade() {
     storage.insert_note(&note).await.expect("insert note");
     storage.insert_cue(&cue).await.expect("insert cue");
 
-    storage
-        .link_cue_note("cue_1", "note_1")
-        .await
-        .expect("link cue note");
+    storage.link_cue_note("cue_1", "note_1").await.expect("link cue note");
 
-    let notes = storage
-        .get_notes_for_cue("cue_1")
-        .await
-        .expect("notes for cue");
+    let notes = storage.get_notes_for_cue("cue_1").await.expect("notes for cue");
     assert_eq!(notes, vec!["note_1".to_string()]);
 
-    let cues = storage
-        .get_cues_for_note("note_1")
-        .await
-        .expect("cues for note");
+    let cues = storage.get_cues_for_note("note_1").await.expect("cues for note");
     assert_eq!(cues, vec!["cue_1".to_string()]);
 
     storage.delete_cue("cue_1").await.expect("delete cue");
 
-    let cues = storage
-        .get_cues_for_note("note_1")
-        .await
-        .expect("cues for note after delete");
+    let cues = storage.get_cues_for_note("note_1").await.expect("cues for note after delete");
     assert!(cues.is_empty());
 }
 

@@ -24,12 +24,7 @@ pub fn test_note(id: &str, content: &str) -> NoteRecord {
 
 /// Create a test note record with all fields
 #[must_use]
-pub fn test_note_full(
-    id: &str,
-    content: &str,
-    context_id: &str,
-    location: &str,
-) -> NoteRecord {
+pub fn test_note_full(id: &str, content: &str, context_id: &str, location: &str) -> NoteRecord {
     let now = Utc::now().timestamp();
     NoteRecord {
         id: id.to_string(),
