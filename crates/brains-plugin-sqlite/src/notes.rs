@@ -34,7 +34,7 @@ impl SqliteStorage {
                     note.created_at,
                     note.updated_at,
                     note.last_accessed,
-                    note.access_count,
+                    note.access_count as i64,
                 ],
             )?;
             Ok(())
@@ -64,7 +64,7 @@ impl SqliteStorage {
                             created_at: row.get(7)?,
                             updated_at: row.get(8)?,
                             last_accessed: row.get(9)?,
-                            access_count: row.get(10)?,
+                            access_count: row.get::<_, i64>(10)? as u64,
                         })
                     },
                 )
@@ -100,7 +100,7 @@ impl SqliteStorage {
                     note.metadata_json,
                     note.updated_at,
                     note.last_accessed,
-                    note.access_count,
+                    note.access_count as i64,
                 ],
             )?;
 
@@ -149,7 +149,7 @@ impl SqliteStorage {
                     created_at: row.get(7)?,
                     updated_at: row.get(8)?,
                     last_accessed: row.get(9)?,
-                    access_count: row.get(10)?,
+                    access_count: row.get::<_, i64>(10)? as u64,
                 })
             })?;
 

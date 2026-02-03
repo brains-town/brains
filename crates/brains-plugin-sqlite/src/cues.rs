@@ -26,7 +26,7 @@ impl SqliteStorage {
                     cue.confidence,
                     cue.created_at,
                     cue.last_accessed,
-                    cue.access_count,
+                    cue.access_count as i64,
                 ],
             )?;
             Ok(())
@@ -51,7 +51,7 @@ impl SqliteStorage {
                             confidence: row.get(3)?,
                             created_at: row.get(4)?,
                             last_accessed: row.get(5)?,
-                            access_count: row.get(6)?,
+                            access_count: row.get::<_, i64>(6)? as u64,
                         })
                     },
                 )
@@ -78,7 +78,7 @@ impl SqliteStorage {
                             confidence: row.get(3)?,
                             created_at: row.get(4)?,
                             last_accessed: row.get(5)?,
-                            access_count: row.get(6)?,
+                            access_count: row.get::<_, i64>(6)? as u64,
                         })
                     },
                 )
@@ -106,7 +106,7 @@ impl SqliteStorage {
                     cue.canonical,
                     cue.confidence,
                     cue.last_accessed,
-                    cue.access_count,
+                    cue.access_count as i64,
                 ],
             )?;
 

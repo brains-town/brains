@@ -32,7 +32,7 @@ impl SqliteStorage {
                     edge.strength,
                     edge.created_at,
                     edge.last_reinforced,
-                    edge.access_count,
+                    edge.access_count as i64,
                 ],
             )?;
             Ok(())
@@ -61,7 +61,7 @@ impl SqliteStorage {
                             strength: row.get(6)?,
                             created_at: row.get(7)?,
                             last_reinforced: row.get(8)?,
-                            access_count: row.get(9)?,
+                            access_count: row.get::<_, i64>(9)? as u64,
                         })
                     },
                 )
@@ -95,7 +95,7 @@ impl SqliteStorage {
                     edge.edge_type,
                     edge.strength,
                     edge.last_reinforced,
-                    edge.access_count,
+                    edge.access_count as i64,
                 ],
             )?;
 
@@ -142,7 +142,7 @@ impl SqliteStorage {
                     strength: row.get(6)?,
                     created_at: row.get(7)?,
                     last_reinforced: row.get(8)?,
-                    access_count: row.get(9)?,
+                    access_count: row.get::<_, i64>(9)? as u64,
                 })
             })?;
 
@@ -177,7 +177,7 @@ impl SqliteStorage {
                     strength: row.get(6)?,
                     created_at: row.get(7)?,
                     last_reinforced: row.get(8)?,
-                    access_count: row.get(9)?,
+                    access_count: row.get::<_, i64>(9)? as u64,
                 })
             })?;
 

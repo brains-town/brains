@@ -4,8 +4,8 @@ CREATE TABLE IF NOT EXISTS cues (
     text TEXT NOT NULL UNIQUE,
     canonical INTEGER NOT NULL DEFAULT 1,
     confidence REAL NOT NULL DEFAULT 0.5,
-    created_at TEXT NOT NULL,
-    last_accessed TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_accessed INTEGER NOT NULL,
     access_count INTEGER NOT NULL DEFAULT 0
 );
 
@@ -31,9 +31,9 @@ CREATE TABLE IF NOT EXISTS notes (
     location TEXT NOT NULL DEFAULT 'working',
     confidence REAL NOT NULL DEFAULT 0.5,
     metadata_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    last_accessed TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    last_accessed INTEGER NOT NULL,
     access_count INTEGER NOT NULL DEFAULT 0
 );
 
@@ -61,8 +61,8 @@ CREATE TABLE IF NOT EXISTS edges (
     to_type TEXT NOT NULL,
     edge_type TEXT NOT NULL,
     strength REAL NOT NULL DEFAULT 0.5,
-    created_at TEXT NOT NULL,
-    last_reinforced TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_reinforced INTEGER NOT NULL,
     access_count INTEGER NOT NULL DEFAULT 0
 );
 
@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS evidence (
     reference TEXT NOT NULL,
     content_hash TEXT,
     validated INTEGER NOT NULL DEFAULT 0,
-    last_checked TEXT,
+    last_checked INTEGER,
     validation_failures INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
 );

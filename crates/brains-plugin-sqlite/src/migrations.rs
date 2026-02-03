@@ -7,13 +7,12 @@ use std::collections::HashSet;
 
 struct Migration {
     version: i64,
-    name: &'static str,
     sql: &'static str,
 }
 
 const MIGRATIONS: &[Migration] = &[
-    Migration { version: 1, name: "initial", sql: include_str!("../migrations/001_initial.sql") },
-    Migration { version: 2, name: "fts", sql: include_str!("../migrations/002_fts.sql") },
+    Migration { version: 1, sql: include_str!("../migrations/001_initial.sql") },
+    Migration { version: 2, sql: include_str!("../migrations/002_fts.sql") },
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -24,13 +23,15 @@ pub fn run(conn: &mut Connection) -> Result<()> {
         );",
     )?;
 
-    let mut stmt = conn.prepare("SELECT version FROM schema_version")?;
-    let rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
-
-    let mut applied = HashSet::new();
-    for row in rows {
-        applied.insert(row?);
-    }
+    let applied: HashSet<i64> = {
+        let mut stmt = conn.prepare("SELECT version FROM schema_version")?;
+        let rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
+        let mut set = HashSet::new();
+        for row in rows {
+            set.insert(row?);
+        }
+        set
+    };
 
     for migration in MIGRATIONS {
         if applied.contains(&migration.version) {
