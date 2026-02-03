@@ -6,4 +6,4 @@ pub mod strength;
 
 pub use traversal::GraphTraversal;
 pub use types::{GraphNode, TraversalResult};
-pub use strength::EdgeReinforcement;
+pub use strength::{EdgeDecay, EdgeReinforcement};

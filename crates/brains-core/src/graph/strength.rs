@@ -1,6 +1,7 @@
 //! Edge strength policies.
 
 use crate::Edge;
+use chrono::{DateTime, Duration, Utc};
 
 /// Reinforcement policy for graph edges.
 #[derive(Debug, Clone, Copy)]
@@ -29,5 +30,36 @@ impl EdgeReinforcement {
     pub fn reinforce(&self, edge: &mut Edge, depth: usize) {
         let amount = self.amount_for_depth(depth);
         edge.reinforce(amount);
+    }
+}
+
+/// Decay policy for graph edges.
+#[derive(Debug, Clone, Copy)]
+pub struct EdgeDecay {
+    pub half_life_days: f64,
+    pub max_decay: f64,
+}
+
+impl Default for EdgeDecay {
+    fn default() -> Self {
+        Self { half_life_days: 30.0, max_decay: 0.2 }
+    }
+}
+
+impl EdgeDecay {
+    #[must_use]
+    pub fn amount_for_age(&self, last_reinforced: DateTime<Utc>, now: DateTime<Utc>) -> f64 {
+        let age = now.signed_duration_since(last_reinforced);
+        let age_seconds = age.num_seconds().max(0);
+        let seconds_per_day = Duration::days(1).num_seconds();
+        let age_days = age_seconds as f64 / seconds_per_day as f64;
+        let normalized = (age_days / self.half_life_days).clamp(0.0, 1.0);
+        (self.max_decay * normalized).clamp(0.0, self.max_decay)
+    }
+
+    /// Apply decay to an edge based on time since last reinforcement.
+    pub fn apply(&self, edge: &mut Edge, now: DateTime<Utc>) {
+        let amount = self.amount_for_age(edge.last_reinforced, now);
+        edge.decay(amount);
     }
 }

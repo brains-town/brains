@@ -3,13 +3,17 @@
 use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
+use brains_core::storage::{edge_from_record, edge_to_record};
+use brains_core::EdgeDecay;
 use brains_plugin_fts::FtsIndex;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
+use chrono::Utc;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::net::UnixListener;
+use tokio::time::{Duration, interval};
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::transport::Server;
 
@@ -44,12 +48,52 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     storage.init()?;
     let fts = Arc::new(FtsIndex::new(&db_path)?);
     let graph = Arc::new(SqliteGraphIndex::new(&db_path)?);
+    spawn_edge_decay_task(Arc::clone(&storage));
 
     tracing::info!("brainsd started with db at {:?}", db_path);
 
     let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage, fts, graph));
     let socket_path = socket_path(&home);
     serve_unix_socket(socket_path, service).await
+}
+
+fn spawn_edge_decay_task(storage: Arc<SqliteStorage>) {
+    tokio::spawn(async move {
+        let mut ticker = interval(Duration::from_secs(6 * 60 * 60));
+        loop {
+            ticker.tick().await;
+            if let Err(error) = decay_edges(&storage).await {
+                tracing::error!("edge decay failed: {error}");
+            }
+        }
+    });
+}
+
+async fn decay_edges(storage: &SqliteStorage) -> anyhow::Result<()> {
+    let decay = EdgeDecay::default();
+    let now = Utc::now();
+    let mut offset = 0usize;
+    let page_size = 200usize;
+
+    loop {
+        let edges = storage.list_edges(page_size, offset).await?;
+        if edges.is_empty() {
+            break;
+        }
+
+        for edge_record in edges {
+            let mut edge = edge_from_record(edge_record)?;
+            let before = edge.strength;
+            decay.apply(&mut edge, now);
+            if (edge.strength - before).abs() > f64::EPSILON {
+                storage.update_edge(&edge_to_record(&edge)?).await?;
+            }
+        }
+
+        offset = offset.saturating_add(page_size);
+    }
+
+    Ok(())
 }
 
 /// Serve the gRPC service over a unix socket with graceful shutdown.
