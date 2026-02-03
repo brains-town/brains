@@ -8,8 +8,9 @@ use directories::BaseDirs;
 use hyper_util::rt::TokioIo;
 use proto::brains_service_client::BrainsServiceClient;
 use proto::{
-    AddCueAliasRequest, AddEdgeRequest, AddNoteRequest, LinkCueNoteRequest, NeighborsRequest,
-    SearchRequest, UnlinkCueNoteRequest, UpsertCueRequest,
+    AddCueAliasRequest, AddEdgeRequest, AddEvidenceRequest, AddNoteRequest, EvidenceInput,
+    LinkCueNoteRequest, NeighborsRequest, SearchRequest, UnlinkCueNoteRequest, UpsertCueRequest,
+    ValidateEvidenceRequest,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -25,6 +26,8 @@ const CLI_AFTER_HELP: &str = r#"Examples:
   brains cue link <cue_id> <note_id>
   brains graph edge <from_id> --from-type note <to_id> --to-type cue --edge-type related-to
   brains graph neighbors <node_id> --node-type note --limit 10
+  brains evidence add <note_id> --kind git --reference "git:abc123"
+  brains evidence validate <evidence_id>
   brains add "Deploy checklist" --context ops --json
 
 Environment:
@@ -67,6 +70,9 @@ enum Commands {
     /// Query graph relationships
     #[command(subcommand)]
     Graph(GraphCommand),
+    /// Manage evidence
+    #[command(subcommand)]
+    Evidence(EvidenceCommand),
 }
 
 #[derive(Debug, Args)]
@@ -169,6 +175,33 @@ enum GraphCommand {
     Neighbors(GraphNeighborsArgs),
 }
 
+#[derive(Debug, Subcommand)]
+enum EvidenceCommand {
+    /// Add evidence to a note
+    Add(EvidenceAddArgs),
+    /// Validate evidence by ID
+    Validate(EvidenceValidateArgs),
+}
+
+#[derive(Debug, Args)]
+struct EvidenceAddArgs {
+    /// Note ID to attach evidence to
+    note_id: String,
+
+    /// Evidence reference (e.g. git:sha, <file:/path#hash>, url:https://)
+    reference: String,
+
+    /// Evidence kind (optional; inferred from reference prefix if omitted)
+    #[arg(long, value_enum)]
+    kind: Option<EvidenceKindArg>,
+}
+
+#[derive(Debug, Args)]
+struct EvidenceValidateArgs {
+    /// Evidence ID
+    evidence_id: String,
+}
+
 #[derive(Debug, Args)]
 struct GraphEdgeArgs {
     /// From node ID
@@ -229,6 +262,13 @@ enum EdgeTypeArg {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
+enum EvidenceKindArg {
+    Git,
+    File,
+    Url,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
 enum LocationArg {
     Working,
     Archive,
@@ -245,6 +285,7 @@ async fn main() -> Result<()> {
         Commands::Search(args) => handle_search(&mut client, args, cli.json).await?,
         Commands::Cue(command) => handle_cue(&mut client, command, cli.json).await?,
         Commands::Graph(command) => handle_graph(&mut client, command, cli.json).await?,
+        Commands::Evidence(command) => handle_evidence(&mut client, command, cli.json).await?,
     }
 
     Ok(())
@@ -504,6 +545,55 @@ async fn handle_graph(
     Ok(())
 }
 
+async fn handle_evidence(
+    client: &mut BrainsServiceClient<Channel>,
+    command: EvidenceCommand,
+    json: bool,
+) -> Result<()> {
+    match command {
+        EvidenceCommand::Add(args) => {
+            let kind = args
+                .kind
+                .or_else(|| infer_evidence_kind(&args.reference))
+                .ok_or_else(|| anyhow::anyhow!("unable to infer evidence kind"))?;
+            let request = AddEvidenceRequest {
+                note_id: args.note_id,
+                evidence: Some(EvidenceInput {
+                    kind: evidence_kind_to_proto(kind),
+                    reference: args.reference,
+                }),
+            };
+            let response = client.add_evidence(request).await?.into_inner();
+            if json {
+                emit_json(&evidence_output(&response))?;
+            } else {
+                let id = response.id.as_ref().map_or("<missing>", |id| id.value.as_str());
+                println!("Evidence {id} ({})", evidence_kind_name(response.kind));
+                println!("Reference: {}", response.reference);
+                println!("Validated: {}", response.validated);
+            }
+        }
+        EvidenceCommand::Validate(args) => {
+            let request = ValidateEvidenceRequest { evidence_id: args.evidence_id };
+            let response = client.validate_evidence(request).await?.into_inner();
+            if json {
+                emit_json(&evidence_output(&response))?;
+            } else {
+                let id = response.id.as_ref().map_or("<missing>", |id| id.value.as_str());
+                println!("Evidence {id} ({})", evidence_kind_name(response.kind));
+                println!("Reference: {}", response.reference);
+                println!("Validated: {}", response.validated);
+                if let Some(hash) = response.content_hash.as_deref() {
+                    println!("Content hash: {hash}");
+                }
+                println!("Failures: {}", response.validation_failures);
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn node_type_to_proto(node_type: NodeTypeArg) -> i32 {
     match node_type {
         NodeTypeArg::Cue => proto::NodeType::Cue as i32,
@@ -519,6 +609,29 @@ fn edge_type_to_proto(edge_type: EdgeTypeArg) -> i32 {
         EdgeTypeArg::DependsOn => proto::EdgeType::DependsOn as i32,
         EdgeTypeArg::LeadsTo => proto::EdgeType::LeadsTo as i32,
         EdgeTypeArg::Contradicts => proto::EdgeType::Contradicts as i32,
+    }
+}
+
+fn evidence_kind_to_proto(kind: EvidenceKindArg) -> i32 {
+    match kind {
+        EvidenceKindArg::Git => proto::EvidenceKind::GitCommit as i32,
+        EvidenceKindArg::File => proto::EvidenceKind::File as i32,
+        EvidenceKindArg::Url => proto::EvidenceKind::Url as i32,
+    }
+}
+
+fn infer_evidence_kind(reference: &str) -> Option<EvidenceKindArg> {
+    let reference = reference.trim();
+    if reference.starts_with("http://") || reference.starts_with("https://") {
+        return Some(EvidenceKindArg::Url);
+    }
+
+    let (prefix, _) = reference.split_once(':')?;
+    match prefix {
+        "git" => Some(EvidenceKindArg::Git),
+        "file" => Some(EvidenceKindArg::File),
+        "url" | "http" | "https" => Some(EvidenceKindArg::Url),
+        _ => None,
     }
 }
 
@@ -553,6 +666,17 @@ struct EdgeOutput {
     to_id: String,
     edge_type: String,
     strength: f64,
+}
+
+#[derive(Debug, Serialize)]
+struct EvidenceOutput {
+    id: String,
+    kind: String,
+    reference: String,
+    validated: bool,
+    content_hash: Option<String>,
+    last_checked: Option<i64>,
+    validation_failures: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -604,9 +728,26 @@ fn edge_output(edge: &proto::Edge) -> EdgeOutput {
     }
 }
 
+fn evidence_output(evidence: &proto::Evidence) -> EvidenceOutput {
+    EvidenceOutput {
+        id: evidence.id.as_ref().map(|id| id.value.clone()).unwrap_or_default(),
+        kind: evidence_kind_name(evidence.kind),
+        reference: evidence.reference.clone(),
+        validated: evidence.validated,
+        content_hash: evidence.content_hash.clone(),
+        last_checked: evidence.last_checked.as_ref().map(|ts| ts.seconds),
+        validation_failures: evidence.validation_failures,
+    }
+}
+
 fn node_type_name(node_type: i32) -> String {
     proto::NodeType::try_from(node_type)
         .map_or_else(|_| "Unknown".to_string(), |node_type| format!("{node_type:?}"))
+}
+
+fn evidence_kind_name(kind: i32) -> String {
+    proto::EvidenceKind::try_from(kind)
+        .map_or_else(|_| "Unknown".to_string(), |kind| format!("{kind:?}"))
 }
 
 fn emit_json<T: Serialize>(value: &T) -> Result<()> {
