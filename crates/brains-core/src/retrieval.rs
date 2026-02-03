@@ -2,6 +2,7 @@
 
 use crate::{Cue, Note};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
+use chrono::{DateTime, Duration, Utc};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -168,4 +169,13 @@ pub fn rank_score(
         + (weights.keyword * keyword_score)
         + (weights.recency * recency_score)
         + (weights.confidence * confidence_score)
+}
+
+/// Compute a recency score based on last access time.
+#[must_use]
+pub fn recency_score(note: &Note, now: DateTime<Utc>) -> f64 {
+    let age = now.signed_duration_since(note.last_accessed);
+    let age_days = age.num_seconds().max(0) as f64 / Duration::days(1).num_seconds() as f64;
+    let decay_days = 30.0;
+    (-age_days / decay_days).exp()
 }
