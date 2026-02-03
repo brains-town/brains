@@ -24,8 +24,26 @@ use tokio::net::UnixStream;
 use tonic::transport::{Channel, Endpoint};
 use tower::service_fn;
 
+const CLI_AFTER_HELP: &str = r#"Examples:
+  brains add "Fix login bug" --context project:web --cue bugfix
+  brains search "login" --context project:web --limit 5
+  brains cue add "cors-error" --alias CORS
+  brains cue link <cue_id> <note_id>
+  brains graph edge <from_id> --from-type note <to_id> --to-type cue --edge-type related-to
+  brains graph neighbors <node_id> --node-type note --limit 10
+  brains add "Deploy checklist" --context ops --json
+
+Environment:
+  BRAINS_SOCKET=PATH   Override unix socket path
+  BRAINS_HOST=URL      Use TCP mode (e.g. http://127.0.0.1:50051)
+"#;
+
 #[derive(Debug, Parser)]
-#[command(name = "brains", about = "Brains CLI - gRPC client for brainsd")]
+#[command(
+    name = "brains",
+    about = "Brains CLI - gRPC client for brainsd",
+    after_help = CLI_AFTER_HELP
+)]
 struct Cli {
     /// Output JSON instead of human-readable text
     #[arg(long, global = true)]
@@ -35,7 +53,7 @@ struct Cli {
     #[arg(long, env = "BRAINS_SOCKET")]
     socket: Option<PathBuf>,
 
-    /// HTTP host for TCP mode (e.g. http://127.0.0.1:50051)
+    /// HTTP host for TCP mode (e.g. <http://127.0.0.1:50051>)
     #[arg(long, env = "BRAINS_HOST")]
     host: Option<String>,
 
@@ -45,7 +63,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Add a note
     Add(AddArgs),
+    /// Search notes
     Search(SearchArgs),
     /// Manage cues
     #[command(subcommand)]
@@ -101,9 +121,13 @@ struct SearchArgs {
 
 #[derive(Debug, Subcommand)]
 enum CueCommand {
+    /// Create or update a cue
     Add(CueAddArgs),
+    /// Add an alias to a cue
     Alias(CueAliasArgs),
+    /// Link a cue to a note
     Link(CueLinkArgs),
+    /// Unlink a cue from a note
     Unlink(CueLinkArgs),
 }
 
@@ -137,7 +161,9 @@ struct CueLinkArgs {
 
 #[derive(Debug, Subcommand)]
 enum GraphCommand {
+    /// Create an edge between nodes
     Edge(GraphEdgeArgs),
+    /// List neighbors for a node
     Neighbors(GraphNeighborsArgs),
 }
 
