@@ -1,8 +1,9 @@
 //! Edge - relationships between cues and notes
 
-use crate::EdgeId;
+use crate::{EdgeId, Error};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 
 /// Type of relationship
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +23,59 @@ pub enum EdgeType {
 pub enum NodeType {
     Cue,
     Note,
+}
+
+impl NodeType {
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            NodeType::Cue => "cue",
+            NodeType::Note => "note",
+        }
+    }
+}
+
+impl FromStr for NodeType {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.to_lowercase().as_str() {
+            "cue" => Ok(NodeType::Cue),
+            "note" => Ok(NodeType::Note),
+            other => Err(Error::InvalidInput(format!("invalid node type: {other}"))),
+        }
+    }
+}
+
+impl EdgeType {
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            EdgeType::RelatedTo => "related_to",
+            EdgeType::SolvedBy => "solved_by",
+            EdgeType::CausedBy => "caused_by",
+            EdgeType::DependsOn => "depends_on",
+            EdgeType::LeadsTo => "leads_to",
+            EdgeType::Contradicts => "contradicts",
+        }
+    }
+}
+
+impl FromStr for EdgeType {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let normalized = value.to_lowercase().replace('-', "_");
+        match normalized.as_str() {
+            "related_to" => Ok(EdgeType::RelatedTo),
+            "solved_by" => Ok(EdgeType::SolvedBy),
+            "caused_by" => Ok(EdgeType::CausedBy),
+            "depends_on" => Ok(EdgeType::DependsOn),
+            "leads_to" => Ok(EdgeType::LeadsTo),
+            "contradicts" => Ok(EdgeType::Contradicts),
+            other => Err(Error::InvalidInput(format!("invalid edge type: {other}"))),
+        }
+    }
 }
 
 /// Edge - relationship between cues/notes

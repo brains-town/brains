@@ -106,42 +106,19 @@ fn parse_note_location(raw: &str) -> Result<NoteLocation> {
 }
 
 fn parse_node_type(raw: &str) -> Result<NodeType> {
-    match raw.to_lowercase().as_str() {
-        "cue" => Ok(NodeType::Cue),
-        "note" => Ok(NodeType::Note),
-        other => Err(Error::InvalidInput(format!("invalid node type: {other}"))),
-    }
+    raw.parse()
 }
 
 fn parse_edge_type(raw: &str) -> Result<EdgeType> {
-    let normalized = raw.to_lowercase().replace('-', "_");
-    match normalized.as_str() {
-        "related_to" => Ok(EdgeType::RelatedTo),
-        "solved_by" => Ok(EdgeType::SolvedBy),
-        "caused_by" => Ok(EdgeType::CausedBy),
-        "depends_on" => Ok(EdgeType::DependsOn),
-        "leads_to" => Ok(EdgeType::LeadsTo),
-        "contradicts" => Ok(EdgeType::Contradicts),
-        other => Err(Error::InvalidInput(format!("invalid edge type: {other}"))),
-    }
+    raw.parse()
 }
 
 fn node_type_to_string(node_type: NodeType) -> &'static str {
-    match node_type {
-        NodeType::Cue => "cue",
-        NodeType::Note => "note",
-    }
+    node_type.as_str()
 }
 
 fn edge_type_to_string(edge_type: EdgeType) -> &'static str {
-    match edge_type {
-        EdgeType::RelatedTo => "related_to",
-        EdgeType::SolvedBy => "solved_by",
-        EdgeType::CausedBy => "caused_by",
-        EdgeType::DependsOn => "depends_on",
-        EdgeType::LeadsTo => "leads_to",
-        EdgeType::Contradicts => "contradicts",
-    }
+    edge_type.as_str()
 }
 
 /// Convert a domain note into a storage record.
