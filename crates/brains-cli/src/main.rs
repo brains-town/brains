@@ -17,6 +17,7 @@ use proto::{
     UnlinkCueNoteRequest,
     UpsertCueRequest,
 };
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::net::UnixStream;
@@ -26,6 +27,10 @@ use tower::service_fn;
 #[derive(Debug, Parser)]
 #[command(name = "brains", about = "Brains CLI - gRPC client for brainsd")]
 struct Cli {
+    /// Output JSON instead of human-readable text
+    #[arg(long, global = true)]
+    json: bool,
+
     /// Path to the unix socket
     #[arg(long, env = "BRAINS_SOCKET")]
     socket: Option<PathBuf>,
@@ -42,7 +47,11 @@ struct Cli {
 enum Commands {
     Add(AddArgs),
     Search(SearchArgs),
+    /// Manage cues
+    #[command(subcommand)]
     Cue(CueCommand),
+    /// Query graph relationships
+    #[command(subcommand)]
     Graph(GraphCommand),
 }
 
@@ -204,10 +213,10 @@ async fn main() -> Result<()> {
     let mut client = connect_client(&cli).await?;
 
     match cli.command {
-        Commands::Add(args) => handle_add(&mut client, args).await?,
-        Commands::Search(args) => handle_search(&mut client, args).await?,
-        Commands::Cue(command) => handle_cue(&mut client, command).await?,
-        Commands::Graph(command) => handle_graph(&mut client, command).await?,
+        Commands::Add(args) => handle_add(&mut client, args, cli.json).await?,
+        Commands::Search(args) => handle_search(&mut client, args, cli.json).await?,
+        Commands::Cue(command) => handle_cue(&mut client, command, cli.json).await?,
+        Commands::Graph(command) => handle_graph(&mut client, command, cli.json).await?,
     }
 
     Ok(())
@@ -224,7 +233,7 @@ async fn connect_client(cli: &Cli) -> Result<BrainsServiceClient<Channel>> {
 
 async fn connect_host(host: &str) -> Result<BrainsServiceClient<Channel>> {
     let endpoint = if host.starts_with("http://") || host.starts_with("https://") {
-        Endpoint::try_from(host)?
+        Endpoint::try_from(host.to_string())?
     } else {
         Endpoint::try_from(format!("http://{host}"))?
     };
@@ -266,6 +275,7 @@ fn resolve_socket_path(socket: Option<PathBuf>) -> Result<PathBuf> {
 async fn handle_add(
     client: &mut BrainsServiceClient<Channel>,
     args: AddArgs,
+    json: bool,
 ) -> Result<()> {
     let metadata: HashMap<String, String> = args.meta.into_iter().collect();
     let request = AddNoteRequest {
@@ -278,17 +288,16 @@ async fn handle_add(
     };
 
     let response = client.add_note(request).await?.into_inner();
-    let note_id = response
-        .id
-        .as_ref()
-        .map(|id| id.value.as_str())
-        .unwrap_or("<missing>");
-
-    println!("Added note {}", note_id);
-    println!("Content: {}", response.content);
-    println!("Context: {}", response.context_id);
-    if let Some(summary) = response.summary {
-        println!("Summary: {}", summary);
+    if json {
+        emit_json(&note_output(&response))?;
+    } else {
+        let note_id = response.id.as_ref().map_or("<missing>", |id| id.value.as_str());
+        println!("Added note {note_id}");
+        println!("Content: {}", response.content);
+        println!("Context: {}", response.context_id);
+        if let Some(summary) = response.summary {
+            println!("Summary: {summary}");
+        }
     }
 
     Ok(())
@@ -297,6 +306,7 @@ async fn handle_add(
 async fn handle_search(
     client: &mut BrainsServiceClient<Channel>,
     args: SearchArgs,
+    json: bool,
 ) -> Result<()> {
     let location = args.location.map(|loc| match loc {
         LocationArg::Working => proto::NoteLocation::Working as i32,
@@ -317,17 +327,33 @@ async fn handle_search(
     };
 
     let response = client.search(request).await?.into_inner();
+    if json {
+        let results: Vec<SearchResultOutput> = response
+            .results
+            .into_iter()
+            .filter_map(|result| {
+                let note = result.note?;
+                Some(SearchResultOutput {
+                    note: note_output(&note),
+                    score: result.score,
+                    matched_cues: result.matched_cues.iter().map(cue_output).collect(),
+                })
+            })
+            .collect();
+        emit_json(&results)?;
+        return Ok(());
+    }
+
     if response.results.is_empty() {
         println!("No results.");
         return Ok(());
     }
 
     for result in response.results {
-        let note = match result.note {
-            Some(note) => note,
-            None => continue,
+        let Some(note) = result.note else {
+            continue;
         };
-        let note_id = note.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
+        let note_id = note.id.as_ref().map_or("<missing>", |id| id.value.as_str());
         println!("- {} [{:.2}] {}", note_id, result.score, note.content);
     }
 
@@ -337,49 +363,54 @@ async fn handle_search(
 async fn handle_cue(
     client: &mut BrainsServiceClient<Channel>,
     command: CueCommand,
+    json: bool,
 ) -> Result<()> {
     match command {
         CueCommand::Add(args) => {
-            let request = UpsertCueRequest {
-                text: args.text,
-                aliases: args.alias,
-            };
+            let request = UpsertCueRequest { text: args.text, aliases: args.alias };
             let response = client.upsert_cue(request).await?.into_inner();
-            let cue_id = response.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
-            println!("Cue {}", cue_id);
-            println!("Text: {}", response.text);
-            if !response.aliases.is_empty() {
-                println!("Aliases: {}", response.aliases.join(", "));
+            if json {
+                emit_json(&cue_output(&response))?;
+            } else {
+                let cue_id = response.id.as_ref().map_or("<missing>", |id| id.value.as_str());
+                println!("Cue {cue_id}");
+                println!("Text: {}", response.text);
+                if !response.aliases.is_empty() {
+                    println!("Aliases: {}", response.aliases.join(", "));
+                }
             }
         }
         CueCommand::Alias(args) => {
-            let request = AddCueAliasRequest {
-                cue_id: args.cue_id,
-                alias: args.alias,
-            };
+            let request = AddCueAliasRequest { cue_id: args.cue_id, alias: args.alias };
             let response = client.add_cue_alias(request).await?.into_inner();
-            let cue_id = response.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
-            println!("Cue {}", cue_id);
-            println!("Text: {}", response.text);
-            if !response.aliases.is_empty() {
-                println!("Aliases: {}", response.aliases.join(", "));
+            if json {
+                emit_json(&cue_output(&response))?;
+            } else {
+                let cue_id = response.id.as_ref().map_or("<missing>", |id| id.value.as_str());
+                println!("Cue {cue_id}");
+                println!("Text: {}", response.text);
+                if !response.aliases.is_empty() {
+                    println!("Aliases: {}", response.aliases.join(", "));
+                }
             }
         }
         CueCommand::Link(args) => {
-            let request = LinkCueNoteRequest {
-                cue_id: args.cue_id,
-                note_id: args.note_id,
-            };
+            let request = LinkCueNoteRequest { cue_id: args.cue_id, note_id: args.note_id };
             client.link_cue_note(request).await?;
-            println!("Linked cue to note.");
+            if json {
+                emit_json(&StatusOutput { status: "linked" })?;
+            } else {
+                println!("Linked cue to note.");
+            }
         }
         CueCommand::Unlink(args) => {
-            let request = UnlinkCueNoteRequest {
-                cue_id: args.cue_id,
-                note_id: args.note_id,
-            };
+            let request = UnlinkCueNoteRequest { cue_id: args.cue_id, note_id: args.note_id };
             client.unlink_cue_note(request).await?;
-            println!("Unlinked cue from note.");
+            if json {
+                emit_json(&StatusOutput { status: "unlinked" })?;
+            } else {
+                println!("Unlinked cue from note.");
+            }
         }
     }
 
@@ -389,6 +420,7 @@ async fn handle_cue(
 async fn handle_graph(
     client: &mut BrainsServiceClient<Channel>,
     command: GraphCommand,
+    json: bool,
 ) -> Result<()> {
     match command {
         GraphCommand::Edge(args) => {
@@ -401,8 +433,12 @@ async fn handle_graph(
                 strength: args.strength,
             };
             let response = client.add_edge(request).await?.into_inner();
-            let edge_id = response.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
-            println!("Edge {}", edge_id);
+            if json {
+                emit_json(&edge_output(&response))?;
+            } else {
+                let edge_id = response.id.as_ref().map_or("<missing>", |id| id.value.as_str());
+                println!("Edge {edge_id}");
+            }
         }
         GraphCommand::Neighbors(args) => {
             let request = NeighborsRequest {
@@ -412,7 +448,18 @@ async fn handle_graph(
                 limit: args.limit,
             };
             let response = client.neighbors(request).await?.into_inner();
-            if response.neighbors.is_empty() {
+            if json {
+                let neighbors: Vec<NeighborOutput> = response
+                    .neighbors
+                    .into_iter()
+                    .map(|neighbor| {
+                        let proto::NeighborResult { node_id, node_type, edge } = neighbor;
+                        let edge = edge.as_ref().map(edge_output);
+                        NeighborOutput { node_id, node_type: node_type_name(node_type), edge }
+                    })
+                    .collect();
+                emit_json(&neighbors)?;
+            } else if response.neighbors.is_empty() {
                 println!("No neighbors found.");
             } else {
                 for neighbor in response.neighbors {
@@ -447,10 +494,102 @@ fn edge_type_to_proto(edge_type: EdgeTypeArg) -> i32 {
     }
 }
 
+#[derive(Debug, Serialize)]
+struct StatusOutput {
+    status: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct NoteOutput {
+    id: String,
+    content: String,
+    summary: Option<String>,
+    context_id: String,
+    location: String,
+    confidence: f64,
+    cue_ids: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct CueOutput {
+    id: String,
+    text: String,
+    aliases: Vec<String>,
+    confidence: f64,
+}
+
+#[derive(Debug, Serialize)]
+struct EdgeOutput {
+    id: String,
+    from_id: String,
+    to_id: String,
+    edge_type: String,
+    strength: f64,
+}
+
+#[derive(Debug, Serialize)]
+struct NeighborOutput {
+    node_id: String,
+    node_type: String,
+    edge: Option<EdgeOutput>,
+}
+
+#[derive(Debug, Serialize)]
+struct SearchResultOutput {
+    note: NoteOutput,
+    score: f64,
+    matched_cues: Vec<CueOutput>,
+}
+
+fn note_output(note: &proto::Note) -> NoteOutput {
+    let location = proto::NoteLocation::try_from(note.location)
+        .map_or_else(|_| "Unknown".to_string(), |loc| format!("{loc:?}"));
+    NoteOutput {
+        id: note.id.as_ref().map(|id| id.value.clone()).unwrap_or_default(),
+        content: note.content.clone(),
+        summary: note.summary.clone(),
+        context_id: note.context_id.clone(),
+        location,
+        confidence: note.confidence,
+        cue_ids: note.cue_ids.iter().map(|cue_id| cue_id.value.clone()).collect(),
+    }
+}
+
+fn cue_output(cue: &proto::Cue) -> CueOutput {
+    CueOutput {
+        id: cue.id.as_ref().map(|id| id.value.clone()).unwrap_or_default(),
+        text: cue.text.clone(),
+        aliases: cue.aliases.clone(),
+        confidence: cue.confidence,
+    }
+}
+
+fn edge_output(edge: &proto::Edge) -> EdgeOutput {
+    let edge_type = proto::EdgeType::try_from(edge.edge_type)
+        .map_or_else(|_| "Unknown".to_string(), |edge_type| format!("{edge_type:?}"));
+    EdgeOutput {
+        id: edge.id.as_ref().map(|id| id.value.clone()).unwrap_or_default(),
+        from_id: edge.from_id.clone(),
+        to_id: edge.to_id.clone(),
+        edge_type,
+        strength: edge.strength,
+    }
+}
+
+fn node_type_name(node_type: i32) -> String {
+    proto::NodeType::try_from(node_type)
+        .map_or_else(|_| "Unknown".to_string(), |node_type| format!("{node_type:?}"))
+}
+
+fn emit_json<T: Serialize>(value: &T) -> Result<()> {
+    let json = serde_json::to_string_pretty(value)?;
+    println!("{json}");
+    Ok(())
+}
+
 fn parse_key_val(value: &str) -> Result<(String, String), String> {
-    let (key, value) = value
-        .split_once('=')
-        .ok_or_else(|| "metadata must be in KEY=VALUE format".to_string())?;
+    let (key, value) =
+        value.split_once('=').ok_or_else(|| "metadata must be in KEY=VALUE format".to_string())?;
     if key.trim().is_empty() {
         return Err("metadata key cannot be empty".to_string());
     }
