@@ -1,22 +1,25 @@
 //! gRPC service implementation for Brains.
 
 use crate::proto::{
-    self, AddCueAliasRequest, AddNoteRequest, ArchiveNoteRequest, DeleteNoteRequest,
-    GetNoteRequest, HealthRequest, PromoteNoteRequest, SearchCuesRequest, SearchRequest,
-    UpdateNoteRequest, UpsertCueRequest, brains_service_server::BrainsService,
+    self, AddCueAliasRequest, AddEvidenceRequest, AddNoteRequest, ArchiveNoteRequest,
+    DeleteNoteRequest, GetNoteRequest, HealthRequest, PromoteNoteRequest, SearchCuesRequest,
+    SearchRequest, UpdateNoteRequest, UpsertCueRequest, ValidateEvidenceRequest,
+    brains_service_server::BrainsService,
 };
 use brains_core::retrieval::{
     SearchCandidate, SearchWeights, best_cue_score, confidence_score, cue_candidates,
     graph_candidates, keyword_candidates, rank_score, recency_score,
 };
 use brains_core::storage::{
-    cue_from_record, cue_to_record, edge_from_record, edge_to_record, note_from_record,
-    note_to_record,
+    cue_from_record, cue_to_record, edge_from_record, edge_to_record, evidence_from_record,
+    evidence_to_record, note_from_record, note_to_record,
 };
 use brains_core::{
-    Cue, CueId, Edge, EdgeReinforcement, EdgeType, GraphNode, NodeType, Note, NoteId, NoteLocation,
+    Cue, CueId, Edge, EdgeReinforcement, EdgeType, Evidence, EvidenceKind, FileEvidenceResolver,
+    GraphNode, NodeType, Note, NoteId, NoteLocation, UrlEvidenceResolver,
 };
 use brains_plugin_fts::FtsIndex;
+use brains_plugin_git::GitEvidenceResolver;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
@@ -25,6 +28,7 @@ use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
@@ -49,6 +53,13 @@ impl BrainsServiceImpl {
         let mut note = note_from_record(record).map_err(map_core_error)?;
         let cue_ids = self.storage.get_cues_for_note(note_id).await.map_err(map_sqlite_error)?;
         note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
+        let evidence_records =
+            self.storage.list_evidence_for_note(note_id).await.map_err(map_sqlite_error)?;
+        let mut evidence = Vec::with_capacity(evidence_records.len());
+        for record in evidence_records {
+            evidence.push(evidence_from_record(record).map_err(map_core_error)?);
+        }
+        note.evidence = evidence;
         Ok(note)
     }
 
@@ -107,6 +118,13 @@ impl BrainsServiceImpl {
         };
         let cue_ids = self.storage.get_cues_for_note(note_id).await.map_err(map_sqlite_error)?;
         note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
+        let evidence_records =
+            self.storage.list_evidence_for_note(note_id).await.map_err(map_sqlite_error)?;
+        let mut evidence = Vec::with_capacity(evidence_records.len());
+        for record in evidence_records {
+            evidence.push(evidence_from_record(record).map_err(map_core_error)?);
+        }
+        note.evidence = evidence;
 
         if !note_matches_filters(&note, req)? {
             return Ok(None);
@@ -163,6 +181,17 @@ impl BrainsService for BrainsServiceImpl {
             cue_ids.push(cue.id);
         }
         note.cue_ids = cue_ids;
+
+        let mut evidence_items = Vec::new();
+        for input in req.evidence {
+            let evidence = evidence_from_input(&note.id, input)?;
+            self.storage
+                .insert_evidence(&evidence_to_record(&evidence).map_err(map_core_error)?)
+                .await
+                .map_err(map_sqlite_error)?;
+            evidence_items.push(evidence);
+        }
+        note.evidence = evidence_items;
 
         Ok(Response::new(note_to_proto(&note)))
     }
@@ -346,6 +375,51 @@ impl BrainsService for BrainsServiceImpl {
         }
 
         Ok(Response::new(proto::SearchCuesResponse { cues }))
+    }
+
+    async fn add_evidence(
+        &self,
+        request: Request<AddEvidenceRequest>,
+    ) -> Result<Response<proto::Evidence>, Status> {
+        let req = request.into_inner();
+        Self::validate_required(&req.note_id, "note_id")?;
+        let evidence_input =
+            req.evidence.ok_or_else(|| Status::invalid_argument("evidence is required"))?;
+
+        let note_exists =
+            self.storage.get_note(&req.note_id).await.map_err(map_sqlite_error)?.is_some();
+        if !note_exists {
+            return Err(Status::not_found("note not found"));
+        }
+
+        let evidence = evidence_from_input(&NoteId::from_string(req.note_id), evidence_input)?;
+        self.storage
+            .insert_evidence(&evidence_to_record(&evidence).map_err(map_core_error)?)
+            .await
+            .map_err(map_sqlite_error)?;
+
+        Ok(Response::new(evidence_to_proto(&evidence)))
+    }
+
+    async fn validate_evidence(
+        &self,
+        request: Request<ValidateEvidenceRequest>,
+    ) -> Result<Response<proto::Evidence>, Status> {
+        let req = request.into_inner();
+        Self::validate_required(&req.evidence_id, "evidence_id")?;
+
+        let record = self.storage.get_evidence(&req.evidence_id).await.map_err(map_sqlite_error)?;
+        let record = record.ok_or_else(|| Status::not_found("evidence not found"))?;
+        let mut evidence = evidence_from_record(record).map_err(map_core_error)?;
+
+        validate_evidence_now(&mut evidence).await?;
+
+        self.storage
+            .update_evidence(&evidence_to_record(&evidence).map_err(map_core_error)?)
+            .await
+            .map_err(map_sqlite_error)?;
+
+        Ok(Response::new(evidence_to_proto(&evidence)))
     }
 
     async fn search(
@@ -714,33 +788,104 @@ fn edge_to_proto(edge: &Edge) -> proto::Edge {
 }
 
 fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
-    let (kind, reference, content_hash) = match &evidence.kind {
-        brains_core::EvidenceKind::GitCommit { repo, sha } => {
-            (proto::EvidenceKind::GitCommit as i32, format!("{repo}@{sha}"), None)
-        }
-        brains_core::EvidenceKind::File { path, hash } => {
-            (proto::EvidenceKind::File as i32, path.clone(), hash.clone())
-        }
-        brains_core::EvidenceKind::Url { url } => {
-            (proto::EvidenceKind::Url as i32, url.clone(), None)
-        }
-        brains_core::EvidenceKind::Code { file, line_start, line_end } => {
-            (proto::EvidenceKind::Code as i32, format!("{file}:{line_start}-{line_end}"), None)
-        }
-        brains_core::EvidenceKind::Terminal { command, output_hash } => {
-            (proto::EvidenceKind::Terminal as i32, command.clone(), output_hash.clone())
-        }
+    let kind = match &evidence.kind {
+        brains_core::EvidenceKind::GitCommit { .. } => proto::EvidenceKind::GitCommit as i32,
+        brains_core::EvidenceKind::File { .. } => proto::EvidenceKind::File as i32,
+        brains_core::EvidenceKind::Url { .. } => proto::EvidenceKind::Url as i32,
+        brains_core::EvidenceKind::Code { .. } => proto::EvidenceKind::Code as i32,
+        brains_core::EvidenceKind::Terminal { .. } => proto::EvidenceKind::Terminal as i32,
     };
 
     proto::Evidence {
         id: Some(proto::EvidenceId { value: evidence.id.to_string() }),
         kind,
-        reference,
-        content_hash,
+        reference: evidence.reference.clone(),
+        content_hash: evidence.content_hash.clone(),
         validated: evidence.validated,
         last_checked: evidence.last_checked.map(timestamp_from_datetime),
         validation_failures: evidence.validation_failures,
     }
+}
+
+fn evidence_from_input(note_id: &NoteId, input: proto::EvidenceInput) -> Result<Evidence, Status> {
+    let kind = proto::EvidenceKind::try_from(input.kind)
+        .map_err(|_| Status::invalid_argument("invalid evidence kind"))?;
+    if kind == proto::EvidenceKind::Unspecified {
+        return Err(Status::invalid_argument("evidence kind is required"));
+    }
+
+    let reference = normalize_evidence_reference(kind, input.reference.as_str())?;
+    Evidence::from_reference(note_id.clone(), reference).map_err(map_core_error)
+}
+
+fn normalize_evidence_reference(
+    kind: proto::EvidenceKind,
+    reference: &str,
+) -> Result<String, Status> {
+    let reference = reference.trim();
+    if reference.is_empty() {
+        return Err(Status::invalid_argument("reference is required"));
+    }
+
+    let normalized = match kind {
+        proto::EvidenceKind::GitCommit => prefix_reference("git", reference),
+        proto::EvidenceKind::File => prefix_reference("file", reference),
+        proto::EvidenceKind::Url => prefix_reference("url", reference),
+        proto::EvidenceKind::Code => {
+            return Err(Status::unimplemented("code evidence is not supported yet"));
+        }
+        proto::EvidenceKind::Terminal => {
+            return Err(Status::unimplemented("terminal evidence is not supported yet"));
+        }
+        proto::EvidenceKind::Unspecified => {
+            return Err(Status::invalid_argument("evidence kind is required"));
+        }
+    };
+
+    Ok(normalized)
+}
+
+fn prefix_reference(prefix: &str, reference: &str) -> String {
+    let expected = format!("{prefix}:");
+    if reference.starts_with(&expected) {
+        reference.to_string()
+    } else {
+        format!("{prefix}:{reference}")
+    }
+}
+
+async fn validate_evidence_now(evidence: &mut Evidence) -> Result<(), Status> {
+    let git_resolver = GitEvidenceResolver::new(default_git_repo_path());
+    let file_resolver = FileEvidenceResolver::default();
+    let url_resolver = UrlEvidenceResolver::default();
+
+    let validation = match evidence.kind {
+        EvidenceKind::GitCommit { .. } => git_resolver.validate(&evidence.reference).await,
+        EvidenceKind::File { .. } => file_resolver.validate(&evidence.reference).await,
+        EvidenceKind::Url { .. } => url_resolver.validate(&evidence.reference).await,
+        _ => return Err(Status::unimplemented("evidence kind is not supported yet")),
+    };
+
+    match validation {
+        Ok(result) => {
+            if result.valid {
+                evidence.mark_validated(result.content_hash);
+            } else {
+                evidence.content_hash = result.content_hash;
+                evidence.record_failure();
+            }
+        }
+        Err(error) => {
+            tracing::warn!("evidence validation error: {error}");
+            evidence.record_failure();
+        }
+    }
+
+    Ok(())
+}
+
+fn default_git_repo_path() -> Option<PathBuf> {
+    std::env::var("BRAINS_GIT_REPO").ok().map(PathBuf::from)
 }
 
 fn node_type_from_proto(value: i32) -> Result<NodeType, Status> {
