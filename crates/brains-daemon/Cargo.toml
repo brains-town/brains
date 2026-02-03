@@ -18,13 +18,13 @@ brains-core = { path = "../brains-core" }
 brains-plugin-traits = { path = "../brains-plugin-traits" }
 brains-plugin-sqlite = { version = "0.1.0", path = "../brains-plugin-sqlite" }
 dirs = "6.0.0"
-hyper-util = { version = "0.1", features = ["tokio"] }
-prost = "0.13"
-prost-types = "0.13"
+hyper-util = { version = "0.1.20", features = ["tokio"] }
+prost = "0.14.3"
+prost-types = "0.14.3"
 tokio = { version = "1.49", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-stream = { version = "0.1", features = ["net"] }
-tonic = { version = "0.12", features = ["transport"] }
-tower = "0.4"
+tokio-stream = { version = "0.1.18", features = ["net"] }
+tonic = { version = "0.14.3", features = ["transport"] }
+tower = "0.5.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 
@@ -32,4 +32,4 @@ tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 tempfile = "3.24.0"
 
 [build-dependencies]
-tonic-build = "0.12"
+tonic-prost-build = "0.14.3"
