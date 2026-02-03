@@ -6,6 +6,7 @@ pub mod error;
 pub mod evidence;
 pub mod id;
 pub mod note;
+pub mod retrieval;
 pub mod storage;
 
 // Re-exports
@@ -15,6 +16,7 @@ pub use error::Error;
 pub use evidence::{Evidence, EvidenceKind};
 pub use id::{CueId, EdgeId, EvidenceId, NoteId};
 pub use note::{Note, NoteLocation};
+pub use retrieval::{CueMatch, CueMatchKind, KeywordCandidate, SearchCandidate, SearchWeights};
 pub use storage::{CueFilter, NoteFilter, Storage};
 
 /// Result type alias using brains-core Error
