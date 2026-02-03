@@ -23,7 +23,9 @@ use brains_plugin_git::GitEvidenceResolver;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
-use brains_plugin_traits::{CueRecord, Direction, GraphIndex, KeywordIndex, PluginError};
+use brains_plugin_traits::{
+    CueRecord, Direction, EvidenceResolver, GraphIndex, KeywordIndex, PluginError,
+};
 use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
 use std::cmp::Ordering;
@@ -184,7 +186,7 @@ impl BrainsService for BrainsServiceImpl {
 
         let mut evidence_items = Vec::new();
         for input in req.evidence {
-            let evidence = evidence_from_input(&note.id, input)?;
+            let evidence = evidence_from_input(&note.id, &input)?;
             self.storage
                 .insert_evidence(&evidence_to_record(&evidence).map_err(map_core_error)?)
                 .await
@@ -392,7 +394,7 @@ impl BrainsService for BrainsServiceImpl {
             return Err(Status::not_found("note not found"));
         }
 
-        let evidence = evidence_from_input(&NoteId::from_string(req.note_id), evidence_input)?;
+        let evidence = evidence_from_input(&NoteId::from_string(req.note_id), &evidence_input)?;
         self.storage
             .insert_evidence(&evidence_to_record(&evidence).map_err(map_core_error)?)
             .await
@@ -807,7 +809,7 @@ fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
     }
 }
 
-fn evidence_from_input(note_id: &NoteId, input: proto::EvidenceInput) -> Result<Evidence, Status> {
+fn evidence_from_input(note_id: &NoteId, input: &proto::EvidenceInput) -> Result<Evidence, Status> {
     let kind = proto::EvidenceKind::try_from(input.kind)
         .map_err(|_| Status::invalid_argument("invalid evidence kind"))?;
     if kind == proto::EvidenceKind::Unspecified {
@@ -856,7 +858,7 @@ fn prefix_reference(prefix: &str, reference: &str) -> String {
 
 async fn validate_evidence_now(evidence: &mut Evidence) -> Result<(), Status> {
     let git_resolver = GitEvidenceResolver::new(default_git_repo_path());
-    let file_resolver = FileEvidenceResolver::default();
+    let file_resolver = FileEvidenceResolver;
     let url_resolver = UrlEvidenceResolver::default();
 
     let validation = match evidence.kind {

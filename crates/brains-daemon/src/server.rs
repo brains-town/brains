@@ -15,6 +15,7 @@ use brains_plugin_fts::FtsIndex;
 use brains_plugin_git::GitEvidenceResolver;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
+use brains_plugin_traits::EvidenceResolver;
 use chrono::Utc;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -119,7 +120,7 @@ fn spawn_evidence_validation_task(storage: Arc<SqliteStorage>) {
 
 async fn validate_evidence(storage: &SqliteStorage) -> anyhow::Result<()> {
     let git_resolver = GitEvidenceResolver::new(default_git_repo_path());
-    let file_resolver = FileEvidenceResolver::default();
+    let file_resolver = FileEvidenceResolver;
     let url_resolver = UrlEvidenceResolver::default();
 
     let mut offset = 0usize;

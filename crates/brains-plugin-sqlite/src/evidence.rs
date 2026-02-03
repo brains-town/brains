@@ -56,7 +56,7 @@ impl SqliteStorage {
                         let failures: i64 = row.get(7)?;
                         let validation_failures = u32::try_from(failures).map_err(|error| {
                             rusqlite::Error::FromSqlConversionFailure(
-                                failures,
+                                7,
                                 rusqlite::types::Type::Integer,
                                 Box::new(error),
                             )
@@ -149,7 +149,7 @@ impl SqliteStorage {
                 let failures: i64 = row.get(7)?;
                 let validation_failures = u32::try_from(failures).map_err(|error| {
                     rusqlite::Error::FromSqlConversionFailure(
-                        failures,
+                        7,
                         rusqlite::types::Type::Integer,
                         Box::new(error),
                     )
@@ -194,7 +194,7 @@ impl SqliteStorage {
                 let failures: i64 = row.get(7)?;
                 let validation_failures = u32::try_from(failures).map_err(|error| {
                     rusqlite::Error::FromSqlConversionFailure(
-                        failures,
+                        7,
                         rusqlite::types::Type::Integer,
                         Box::new(error),
                     )
