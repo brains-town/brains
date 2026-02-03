@@ -2,8 +2,9 @@
 
 pub use crate::async_trait;
 pub use crate::{
-    CueRecord, Direction, EdgeRecord, EvidenceResolver, GraphIndex, KeywordIndex, KeywordMatch,
-    Neighbor, NoteRecord, PluginError, Storage, ValidationResult, VectorIndex, VectorMatch,
+    CueRecord, Direction, EdgeRecord, EvidenceRecord, EvidenceResolver, GraphIndex, KeywordIndex,
+    KeywordMatch, Neighbor, NoteRecord, PluginError, Storage, ValidationResult, VectorIndex,
+    VectorMatch,
 };
 
 /// Result type for plugin operations

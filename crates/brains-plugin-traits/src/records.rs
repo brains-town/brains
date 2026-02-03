@@ -47,3 +47,16 @@ pub struct EdgeRecord {
     pub last_reinforced: i64,
     pub access_count: u64,
 }
+
+/// Evidence record for storage operations
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EvidenceRecord {
+    pub id: String,
+    pub note_id: String,
+    pub kind: String,
+    pub reference: String,
+    pub content_hash: Option<String>,
+    pub validated: bool,
+    pub last_checked: Option<i64>,
+    pub validation_failures: u32,
+}

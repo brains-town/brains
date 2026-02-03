@@ -1,6 +1,6 @@
 //! Storage trait for persistence backends
 
-use crate::{CueRecord, EdgeRecord, NoteRecord, Result};
+use crate::{CueRecord, EdgeRecord, EvidenceRecord, NoteRecord, Result};
 use async_trait::async_trait;
 
 /// Storage plugin trait
@@ -86,6 +86,26 @@ pub trait Storage: Send + Sync {
 
     /// Get edges to a node
     async fn get_edges_to(&self, node_id: &str, node_type: &str) -> Result<Vec<EdgeRecord>>;
+
+    // ========== Evidence ==========
+
+    /// Insert new evidence
+    async fn insert_evidence(&self, evidence: &EvidenceRecord) -> Result<()>;
+
+    /// Get evidence by ID
+    async fn get_evidence(&self, id: &str) -> Result<Option<EvidenceRecord>>;
+
+    /// Update existing evidence
+    async fn update_evidence(&self, evidence: &EvidenceRecord) -> Result<()>;
+
+    /// Delete evidence by ID
+    async fn delete_evidence(&self, id: &str) -> Result<()>;
+
+    /// List evidence for a note
+    async fn list_evidence_for_note(&self, note_id: &str) -> Result<Vec<EvidenceRecord>>;
+
+    /// List evidence with pagination
+    async fn list_evidence(&self, limit: usize, offset: usize) -> Result<Vec<EvidenceRecord>>;
 
     // ========== Lifecycle ==========
 

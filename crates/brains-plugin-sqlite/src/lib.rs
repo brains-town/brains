@@ -5,6 +5,7 @@ mod cue_notes;
 mod cues;
 mod edges;
 mod error;
+mod evidence;
 mod migrations;
 mod notes;
 

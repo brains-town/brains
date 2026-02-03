@@ -1,10 +1,11 @@
 //! Storage abstraction for brains-core
 
 use crate::{
-    Cue, CueId, Edge, EdgeId, EdgeType, Error, NodeType, Note, NoteId, NoteLocation, Result,
+    Cue, CueId, Edge, EdgeId, EdgeType, Error, Evidence, NodeType, Note, NoteId, NoteLocation,
+    Result,
 };
 use async_trait::async_trait;
-use brains_plugin_traits::{CueRecord, EdgeRecord, NoteRecord};
+use brains_plugin_traits::{CueRecord, EdgeRecord, EvidenceRecord, NoteRecord};
 use chrono::{DateTime, TimeZone, Utc};
 
 /// Filters for listing notes
@@ -86,6 +87,13 @@ pub trait Storage: Send + Sync {
     async fn update_edge(&self, edge: &Edge) -> Result<()>;
     async fn delete_edge(&self, id: &str) -> Result<()>;
 
+    async fn insert_evidence(&self, evidence: &Evidence) -> Result<()>;
+    async fn get_evidence(&self, id: &str) -> Result<Option<Evidence>>;
+    async fn update_evidence(&self, evidence: &Evidence) -> Result<()>;
+    async fn delete_evidence(&self, id: &str) -> Result<()>;
+    async fn list_evidence_for_note(&self, note_id: &str) -> Result<Vec<Evidence>>;
+    async fn list_evidence(&self, limit: usize, offset: usize) -> Result<Vec<Evidence>>;
+
     async fn init(&self) -> Result<()>;
     async fn close(&self) -> Result<()>;
 }
@@ -94,6 +102,13 @@ fn parse_timestamp(value: i64, field: &str) -> Result<DateTime<Utc>> {
     Utc.timestamp_opt(value, 0)
         .single()
         .ok_or_else(|| Error::InvalidInput(format!("invalid {field} timestamp: {value}")))
+}
+
+fn parse_optional_timestamp(value: Option<i64>, field: &str) -> Result<Option<DateTime<Utc>>> {
+    match value {
+        Some(value) => Ok(Some(parse_timestamp(value, field)?)),
+        None => Ok(None),
+    }
 }
 
 fn parse_note_location(raw: &str) -> Result<NoteLocation> {
@@ -238,5 +253,45 @@ pub fn edge_from_record(record: EdgeRecord) -> Result<Edge> {
         created_at: parse_timestamp(record.created_at, "created_at")?,
         last_reinforced: parse_timestamp(record.last_reinforced, "last_reinforced")?,
         access_count: record.access_count,
+    })
+}
+
+/// Convert a domain evidence into a storage record.
+///
+/// # Errors
+/// Returns an error if the evidence kind is invalid.
+pub fn evidence_to_record(evidence: &Evidence) -> Result<EvidenceRecord> {
+    Ok(EvidenceRecord {
+        id: evidence.id.to_string(),
+        note_id: evidence.note_id.to_string(),
+        kind: evidence.kind.kind_str().to_string(),
+        reference: evidence.reference.clone(),
+        content_hash: evidence.content_hash.clone(),
+        validated: evidence.validated,
+        last_checked: evidence.last_checked.map(|dt| dt.timestamp()),
+        validation_failures: evidence.validation_failures,
+    })
+}
+
+/// Convert a storage record into a domain evidence.
+///
+/// # Errors
+/// Returns an error if the evidence kind or timestamps are invalid.
+pub fn evidence_from_record(record: EvidenceRecord) -> Result<Evidence> {
+    let kind = crate::EvidenceKind::from_record(
+        &record.kind,
+        &record.reference,
+        record.content_hash.clone(),
+    )?;
+
+    Ok(Evidence {
+        id: crate::EvidenceId::from_string(record.id),
+        note_id: NoteId::from_string(record.note_id),
+        kind,
+        reference: record.reference,
+        content_hash: record.content_hash,
+        validated: record.validated,
+        last_checked: parse_optional_timestamp(record.last_checked, "last_checked")?,
+        validation_failures: record.validation_failures,
     })
 }

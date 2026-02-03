@@ -14,7 +14,7 @@ pub mod storage;
 pub use cue::Cue;
 pub use edge::{Edge, EdgeType, NodeType};
 pub use error::Error;
-pub use evidence::{Evidence, EvidenceKind};
+pub use evidence::{Evidence, EvidenceKind, EvidenceRef};
 pub use graph::{EdgeDecay, EdgeReinforcement, GraphNode, GraphTraversal, TraversalResult};
 pub use id::{CueId, EdgeId, EvidenceId, NoteId};
 pub use note::{Note, NoteLocation};

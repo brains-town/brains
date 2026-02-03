@@ -14,7 +14,7 @@ pub use evidence::{EvidenceResolver, ValidationResult};
 pub use index::{
     Direction, GraphIndex, KeywordIndex, KeywordMatch, Neighbor, VectorIndex, VectorMatch,
 };
-pub use records::{CueRecord, EdgeRecord, NoteRecord};
+pub use records::{CueRecord, EdgeRecord, EvidenceRecord, NoteRecord};
 pub use storage::Storage;
 
 /// Result type for plugin operations
