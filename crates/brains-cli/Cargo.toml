@@ -14,5 +14,6 @@ workspace = true
 
 [dependencies]
 brains-core = { path = "../brains-core" }
+clap = { version = "4.5.31", features = ["derive"] }
 
 [dev-dependencies]
