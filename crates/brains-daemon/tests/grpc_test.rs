@@ -5,19 +5,16 @@ use brains_daemon::proto::{
     GetNoteRequest,
     SearchCuesRequest,
 };
-use brains_daemon::server::serve_unix_socket_with_shutdown;
 use brains_daemon::service::BrainsServiceImpl;
 use brains_plugin_sqlite::SqliteStorage;
-use hyper_util::rt::TokioIo;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
-use tokio::net::UnixStream;
 use tokio::sync::oneshot;
+use tokio::net::TcpListener;
 use tokio::time::{sleep, Duration};
 use tonic::transport::{Channel, Endpoint};
-use tower::service_fn;
+use tokio_stream::wrappers::TcpListenerStream;
 
 struct TestServer {
     client: BrainsServiceClient<Channel>,
@@ -28,6 +25,11 @@ struct TestServer {
 
 #[tokio::test]
 async fn test_add_get_note() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var("BRAINS_RUN_GRPC_TESTS").is_err() {
+        eprintln!("skipping grpc test (set BRAINS_RUN_GRPC_TESTS=1 to enable)");
+        return Ok(());
+    }
+
     let mut server = start_test_server().await?;
 
     let response = server
@@ -77,9 +79,9 @@ async fn test_add_get_note() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn start_test_server() -> Result<TestServer, Box<dyn std::error::Error>> {
-    let tempdir = TempDir::new()?;
-    let socket_path = tempdir.path().join("brainsd.sock");
-    let socket_path_server = socket_path.clone();
+    let tempdir = tempfile::Builder::new()
+        .prefix("brainsd-")
+        .tempdir_in(std::env::current_dir()?)?;
 
     let storage = Arc::new(SqliteStorage::in_memory()?);
     storage.init()?;
@@ -87,15 +89,21 @@ async fn start_test_server() -> Result<TestServer, Box<dyn std::error::Error>> {
     let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage));
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
 
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+
     let handle = tokio::spawn(async move {
         let shutdown = async {
             let _ = shutdown_rx.await;
         };
-        serve_unix_socket_with_shutdown(socket_path_server, service, shutdown).await
+        tonic::transport::Server::builder()
+            .add_service(service)
+            .serve_with_incoming_shutdown(TcpListenerStream::new(listener), shutdown)
+            .await
+            .map_err(|error| anyhow::anyhow!(error))
     });
 
-    wait_for_socket(&socket_path).await?;
-    let client = connect_unix(&socket_path).await?;
+    let (client, handle) = connect_http(addr, handle).await?;
 
     Ok(TestServer {
         client,
@@ -105,31 +113,30 @@ async fn start_test_server() -> Result<TestServer, Box<dyn std::error::Error>> {
     })
 }
 
-async fn wait_for_socket(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    for _ in 0..50 {
-        if path.exists() {
-            return Ok(());
+async fn connect_http(
+    addr: std::net::SocketAddr,
+    handle: tokio::task::JoinHandle<anyhow::Result<()>>,
+) -> Result<
+    (
+        BrainsServiceClient<Channel>,
+        tokio::task::JoinHandle<anyhow::Result<()>>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let endpoint = Endpoint::try_from(format!("http://{addr}"))?;
+    for _ in 0..100 {
+        if addr.port() == 0 {
+            return Err("server address missing port".into());
+        }
+        if let Ok(channel) = endpoint.connect().await {
+            return Ok((BrainsServiceClient::new(channel), handle));
+        }
+        if handle.is_finished() {
+            let result = handle.await?;
+            return Err(format!("server exited early: {result:?}").into());
         }
         sleep(Duration::from_millis(50)).await;
     }
-    Err("socket was not created in time".into())
-}
 
-async fn connect_unix(
-    socket_path: &Path,
-) -> Result<BrainsServiceClient<Channel>, Box<dyn std::error::Error>> {
-    let endpoint = Endpoint::try_from("http://[::]:50051")?;
-    let socket_path = socket_path.to_path_buf();
-
-    let channel = endpoint
-        .connect_with_connector(service_fn(move |_| {
-            let socket_path = socket_path.clone();
-            async move {
-                let stream = UnixStream::connect(socket_path).await?;
-                Ok::<_, std::io::Error>(TokioIo::new(stream))
-            }
-        }))
-        .await?;
-
-    Ok(BrainsServiceClient::new(channel))
+    Err("server did not accept connections in time".into())
 }

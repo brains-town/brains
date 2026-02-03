@@ -1,0 +1,3 @@
+[submodule "proto/brains-protocol"]
+	path = proto/brains-protocol
+	url = https://github.com/brains-town/brains-protocol

@@ -243,14 +243,14 @@ impl BrainsService for BrainsServiceImpl {
     async fn delete_note(
         &self,
         request: Request<DeleteNoteRequest>,
-    ) -> Result<Response<prost_types::Empty>, Status> {
+    ) -> Result<Response<()>, Status> {
         let req = request.into_inner();
         Self::validate_required(&req.id, "id")?;
         self.storage
             .delete_note(&req.id)
             .await
             .map_err(map_sqlite_error)?;
-        Ok(Response::new(prost_types::Empty {}))
+        Ok(Response::new(()))
     }
 
     async fn upsert_cue(
@@ -324,7 +324,7 @@ impl BrainsService for BrainsServiceImpl {
     async fn link_cue_note(
         &self,
         request: Request<proto::LinkCueNoteRequest>,
-    ) -> Result<Response<prost_types::Empty>, Status> {
+    ) -> Result<Response<()>, Status> {
         let req = request.into_inner();
         Self::validate_required(&req.cue_id, "cue_id")?;
         Self::validate_required(&req.note_id, "note_id")?;
@@ -332,13 +332,13 @@ impl BrainsService for BrainsServiceImpl {
             .link_cue_note(&req.cue_id, &req.note_id)
             .await
             .map_err(map_sqlite_error)?;
-        Ok(Response::new(prost_types::Empty {}))
+        Ok(Response::new(()))
     }
 
     async fn unlink_cue_note(
         &self,
         request: Request<proto::UnlinkCueNoteRequest>,
-    ) -> Result<Response<prost_types::Empty>, Status> {
+    ) -> Result<Response<()>, Status> {
         let req = request.into_inner();
         Self::validate_required(&req.cue_id, "cue_id")?;
         Self::validate_required(&req.note_id, "note_id")?;
@@ -346,7 +346,7 @@ impl BrainsService for BrainsServiceImpl {
             .unlink_cue_note(&req.cue_id, &req.note_id)
             .await
             .map_err(map_sqlite_error)?;
-        Ok(Response::new(prost_types::Empty {}))
+        Ok(Response::new(()))
     }
 
     async fn search_cues(
@@ -487,21 +487,21 @@ fn note_matches_filters(note: &Note, req: &SearchRequest) -> Result<bool, Status
     }
 
     if let Some(location) = req.location {
-        let location = proto::NoteLocation::from_i32(location)
-            .ok_or_else(|| Status::invalid_argument("invalid note location"))?;
+        let location = proto::NoteLocation::try_from(location)
+            .map_err(|_| Status::invalid_argument("invalid note location"))?;
         match location {
-            proto::NoteLocation::NoteLocationUnspecified => {}
-            proto::NoteLocation::NoteLocationWorking => {
+            proto::NoteLocation::Unspecified => {}
+            proto::NoteLocation::Working => {
                 if note.location != NoteLocation::Working {
                     return Ok(false);
                 }
             }
-            proto::NoteLocation::NoteLocationArchive => {
+            proto::NoteLocation::Archive => {
                 if note.location != NoteLocation::Archive {
                     return Ok(false);
                 }
             }
-            proto::NoteLocation::NoteLocationVault => {
+            proto::NoteLocation::Vault => {
                 if note.location != NoteLocation::Vault {
                     return Ok(false);
                 }
@@ -534,9 +534,9 @@ fn note_to_proto(note: &Note) -> proto::Note {
         summary: note.summary.clone(),
         context_id: note.context_id.clone(),
         location: match note.location {
-            NoteLocation::Working => proto::NoteLocation::NoteLocationWorking as i32,
-            NoteLocation::Archive => proto::NoteLocation::NoteLocationArchive as i32,
-            NoteLocation::Vault => proto::NoteLocation::NoteLocationVault as i32,
+            NoteLocation::Working => proto::NoteLocation::Working as i32,
+            NoteLocation::Archive => proto::NoteLocation::Archive as i32,
+            NoteLocation::Vault => proto::NoteLocation::Vault as i32,
         },
         confidence: note.confidence,
         metadata: note.metadata.clone(),
@@ -574,27 +574,27 @@ fn cue_to_proto(cue: &Cue) -> proto::Cue {
 fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
     let (kind, reference, content_hash) = match &evidence.kind {
         brains_core::EvidenceKind::GitCommit { repo, sha } => (
-            proto::EvidenceKind::EvidenceKindGitCommit as i32,
+            proto::EvidenceKind::GitCommit as i32,
             format!("{repo}@{sha}"),
             None,
         ),
         brains_core::EvidenceKind::File { path, hash } => (
-            proto::EvidenceKind::EvidenceKindFile as i32,
+            proto::EvidenceKind::File as i32,
             path.to_string(),
             hash.clone(),
         ),
         brains_core::EvidenceKind::Url { url } => (
-            proto::EvidenceKind::EvidenceKindUrl as i32,
+            proto::EvidenceKind::Url as i32,
             url.to_string(),
             None,
         ),
         brains_core::EvidenceKind::Code { file, line_start, line_end } => (
-            proto::EvidenceKind::EvidenceKindCode as i32,
+            proto::EvidenceKind::Code as i32,
             format!("{file}:{line_start}-{line_end}"),
             None,
         ),
         brains_core::EvidenceKind::Terminal { command, output_hash } => (
-            proto::EvidenceKind::EvidenceKindTerminal as i32,
+            proto::EvidenceKind::Terminal as i32,
             command.to_string(),
             output_hash.clone(),
         ),
