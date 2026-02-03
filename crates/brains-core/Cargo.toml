@@ -19,6 +19,7 @@ strsim = "0.11.1"
 uuid = { version = "1.20.0", features = ["v4", "v7", "serde"] }
 sha2 = "0.10.9"
 tokio = { version = "1.49", features = ["fs"] }
+reqwest = { version = "0.12.9", default-features = false, features = ["rustls-tls"] }
 
 [dev-dependencies]
 criterion = "0.8.1"

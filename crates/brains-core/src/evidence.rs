@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 mod resolvers;
 
-pub use resolvers::FileEvidenceResolver;
+pub use resolvers::{FileEvidenceResolver, UrlEvidenceResolver};
 
 /// Type of evidence
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
