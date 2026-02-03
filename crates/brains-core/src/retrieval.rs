@@ -1,6 +1,7 @@
 //! Retrieval pipeline types and scoring structures.
 
 use crate::{Cue, Note};
+use std::cmp::Ordering;
 
 /// The kind of cue match that produced a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,4 +51,69 @@ impl Default for SearchWeights {
     fn default() -> Self {
         Self { cue: 0.5, keyword: 0.3, recency: 0.1, confidence: 0.1 }
     }
+}
+
+/// Generate cue candidates from a query using exact, alias, and fuzzy matching.
+#[must_use]
+pub fn cue_candidates(query: &str, cues: &[Cue], max_distance: usize) -> Vec<CueMatch> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+
+    let mut matches = Vec::new();
+    for cue in cues {
+        if cue.text.eq_ignore_ascii_case(&query) {
+            matches.push(CueMatch {
+                cue: cue.clone(),
+                matched_text: cue.text.clone(),
+                kind: CueMatchKind::Exact,
+                score: 1.0,
+            });
+            continue;
+        }
+
+        if let Some(alias) = cue.aliases.iter().find(|alias| alias.eq_ignore_ascii_case(&query)) {
+            matches.push(CueMatch {
+                cue: cue.clone(),
+                matched_text: alias.clone(),
+                kind: CueMatchKind::Alias,
+                score: 0.9,
+            });
+            continue;
+        }
+
+        let mut best: Option<(String, usize)> = None;
+        for text in std::iter::once(cue.text.as_str()).chain(cue.aliases.iter().map(String::as_str))
+        {
+            let distance = strsim::levenshtein(&query, &text.to_lowercase());
+            if distance <= max_distance {
+                match best {
+                    Some((_, best_distance)) if distance >= best_distance => {}
+                    _ => {
+                        best = Some((text.to_string(), distance));
+                    }
+                }
+            }
+        }
+
+        if let Some((matched_text, distance)) = best {
+            let max_len = query.len().max(matched_text.len()).max(1) as f64;
+            let score = (1.0 - (distance as f64 / max_len)).clamp(0.0, 0.8);
+            matches.push(CueMatch {
+                cue: cue.clone(),
+                matched_text,
+                kind: CueMatchKind::Fuzzy,
+                score,
+            });
+        }
+    }
+
+    matches.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| a.cue.text.cmp(&b.cue.text))
+    });
+    matches
 }
