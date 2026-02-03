@@ -11,6 +11,7 @@ use crate::proto::{
     HealthRequest,
     PromoteNoteRequest,
     SearchCuesRequest,
+    SearchRequest,
     UpdateNoteRequest,
     UpsertCueRequest,
 };
@@ -375,9 +376,67 @@ impl BrainsService for BrainsServiceImpl {
 
     async fn search(
         &self,
-        _request: Request<proto::SearchRequest>,
+        request: Request<SearchRequest>,
     ) -> Result<Response<proto::SearchResponse>, Status> {
-        Err(Status::unimplemented("search is not implemented yet"))
+        let req = request.into_inner();
+        let limit = if req.limit == 0 { 20 } else { req.limit as usize };
+        let query = req.query.trim();
+        if query.is_empty() {
+            return Ok(Response::new(proto::SearchResponse { results: Vec::new() }));
+        }
+
+        let records = self
+            .storage
+            .search_cues(query, limit)
+            .await
+            .map_err(map_sqlite_error)?;
+
+        let mut results: HashMap<String, proto::SearchResult> = HashMap::new();
+        for record in records {
+            if results.len() >= limit {
+                break;
+            }
+            let cue = self.build_cue(record).await?;
+            let cue_proto = cue_to_proto(&cue);
+            for note_id in self
+                .storage
+                .get_notes_for_cue(cue.id.as_str())
+                .await
+                .map_err(map_sqlite_error)?
+            {
+                if results.len() >= limit {
+                    break;
+                }
+                let mut note =
+                    match self.storage.get_note(&note_id).await.map_err(map_sqlite_error)? {
+                        Some(record) => note_from_record(record).map_err(map_core_error)?,
+                        None => continue,
+                    };
+                let cue_ids = self
+                    .storage
+                    .get_cues_for_note(&note_id)
+                    .await
+                    .map_err(map_sqlite_error)?;
+                note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
+
+                if !note_matches_filters(&note, &req)? {
+                    continue;
+                }
+
+                let entry = results.entry(note_id.clone()).or_insert_with(|| {
+                    proto::SearchResult {
+                        note: Some(note_to_proto(&note)),
+                        score: 1.0,
+                        matched_cues: Vec::new(),
+                    }
+                });
+                entry.matched_cues.push(cue_proto.clone());
+            }
+        }
+
+        Ok(Response::new(proto::SearchResponse {
+            results: results.into_values().collect(),
+        }))
     }
 
     async fn add_edge(
@@ -420,6 +479,52 @@ impl BrainsService for BrainsServiceImpl {
             components,
         }))
     }
+}
+
+fn note_matches_filters(note: &Note, req: &SearchRequest) -> Result<bool, Status> {
+    if !req.context_ids.is_empty() && !req.context_ids.contains(&note.context_id) {
+        return Ok(false);
+    }
+
+    if let Some(location) = req.location {
+        let location = proto::NoteLocation::from_i32(location)
+            .ok_or_else(|| Status::invalid_argument("invalid note location"))?;
+        match location {
+            proto::NoteLocation::NoteLocationUnspecified => {}
+            proto::NoteLocation::NoteLocationWorking => {
+                if note.location != NoteLocation::Working {
+                    return Ok(false);
+                }
+            }
+            proto::NoteLocation::NoteLocationArchive => {
+                if note.location != NoteLocation::Archive {
+                    return Ok(false);
+                }
+            }
+            proto::NoteLocation::NoteLocationVault => {
+                if note.location != NoteLocation::Vault {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+
+    if let Some(min_confidence) = req.min_confidence {
+        if note.confidence < min_confidence {
+            return Ok(false);
+        }
+    }
+
+    if !req.metadata_filters.is_empty() {
+        for (key, value) in &req.metadata_filters {
+            match note.metadata.get(key) {
+                Some(existing) if existing == value => {}
+                _ => return Ok(false),
+            }
+        }
+    }
+
+    Ok(true)
 }
 
 fn note_to_proto(note: &Note) -> proto::Note {
