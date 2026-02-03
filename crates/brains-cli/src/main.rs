@@ -111,6 +111,14 @@ struct SearchArgs {
     /// Location filter
     #[arg(long, value_enum)]
     location: Option<LocationArg>,
+
+    /// Expand results using graph neighbors
+    #[arg(long)]
+    graph: bool,
+
+    /// Max graph hops when --graph is enabled
+    #[arg(long, default_value_t = 2)]
+    graph_hops: u32,
 }
 
 #[derive(Debug, Subcommand)]
@@ -332,6 +340,8 @@ async fn handle_search(
         LocationArg::Vault => proto::NoteLocation::Vault as i32,
     });
 
+    let use_graph = args.graph;
+    let graph_hops = if use_graph { args.graph_hops } else { 0 };
     let request = SearchRequest {
         query: args.query,
         context_ids: args.context,
@@ -340,8 +350,8 @@ async fn handle_search(
         min_confidence: args.min_confidence,
         limit: args.limit,
         use_vector: false,
-        use_graph: false,
-        graph_hops: 0,
+        use_graph,
+        graph_hops,
     };
 
     let response = client.search(request).await?.into_inner();
