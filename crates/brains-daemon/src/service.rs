@@ -9,13 +9,16 @@ use brains_core::retrieval::{
     SearchCandidate, SearchWeights, best_cue_score, confidence_score, cue_candidates,
     graph_candidates, keyword_candidates, rank_score, recency_score,
 };
-use brains_core::storage::{cue_from_record, cue_to_record, note_from_record, note_to_record};
-use brains_core::{Cue, CueId, GraphNode, Note, NoteId, NoteLocation};
+use brains_core::storage::{
+    cue_from_record, cue_to_record, edge_from_record, edge_to_record, note_from_record,
+    note_to_record,
+};
+use brains_core::{Cue, CueId, Edge, EdgeType, GraphNode, NodeType, Note, NoteId, NoteLocation};
 use brains_plugin_fts::FtsIndex;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
-use brains_plugin_traits::{CueRecord, KeywordIndex, PluginError};
+use brains_plugin_traits::{CueRecord, Direction, KeywordIndex, PluginError};
 use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
 use std::cmp::Ordering;
@@ -492,16 +495,70 @@ impl BrainsService for BrainsServiceImpl {
 
     async fn add_edge(
         &self,
-        _request: Request<proto::AddEdgeRequest>,
+        request: Request<proto::AddEdgeRequest>,
     ) -> Result<Response<proto::Edge>, Status> {
-        Err(Status::unimplemented("add_edge is not implemented yet"))
+        let req = request.into_inner();
+        Self::validate_required(&req.from_id, "from_id")?;
+        Self::validate_required(&req.to_id, "to_id")?;
+
+        let from_type = node_type_from_proto(req.from_type)?;
+        let to_type = node_type_from_proto(req.to_type)?;
+        let edge_type = edge_type_from_proto(req.edge_type)?;
+
+        let mut edge = Edge::new(req.from_id, from_type, req.to_id, to_type, edge_type);
+        if let Some(strength) = req.strength {
+            edge.strength = strength.clamp(0.0, 1.0);
+        }
+
+        self.storage
+            .insert_edge(&edge_to_record(&edge).map_err(map_core_error)?)
+            .await
+            .map_err(map_sqlite_error)?;
+
+        Ok(Response::new(edge_to_proto(&edge)))
     }
 
     async fn neighbors(
         &self,
-        _request: Request<proto::NeighborsRequest>,
+        request: Request<proto::NeighborsRequest>,
     ) -> Result<Response<proto::NeighborsResponse>, Status> {
-        Err(Status::unimplemented("neighbors is not implemented yet"))
+        let req = request.into_inner();
+        Self::validate_required(&req.node_id, "node_id")?;
+
+        let node_type = node_type_from_proto(req.node_type)?;
+        let limit = if req.limit == 0 { 20 } else { req.limit as usize };
+        let edge_type_filter = match req.edge_type {
+            Some(edge_type) => Some(edge_type_from_proto(edge_type)?),
+            None => None,
+        };
+
+        let mut neighbors = self
+            .graph
+            .neighbors(&req.node_id, node_type.as_str(), Direction::Both, limit)
+            .await
+            .map_err(map_plugin_error)?;
+
+        if let Some(edge_type) = &edge_type_filter {
+            neighbors.retain(|neighbor| neighbor.edge_type.eq_ignore_ascii_case(edge_type.as_str()));
+        }
+
+        let mut results = Vec::new();
+        for neighbor in neighbors {
+            let edge_record = self.storage.get_edge(&neighbor.edge_id).await.map_err(map_sqlite_error)?;
+            let Some(edge_record) = edge_record else {
+                continue;
+            };
+            let edge = edge_from_record(edge_record).map_err(map_core_error)?;
+            let neighbor_node_type = neighbor.node_type.parse::<NodeType>().map_err(map_core_error)?;
+
+            results.push(proto::NeighborResult {
+                node_id: neighbor.node_id,
+                node_type: node_type_to_proto(neighbor_node_type),
+                edge: Some(edge_to_proto(&edge)),
+            });
+        }
+
+        Ok(Response::new(proto::NeighborsResponse { neighbors: results }))
     }
 
     async fn export(
@@ -622,6 +679,21 @@ fn cue_to_proto(cue: &Cue) -> proto::Cue {
     }
 }
 
+fn edge_to_proto(edge: &Edge) -> proto::Edge {
+    proto::Edge {
+        id: Some(proto::EdgeId { value: edge.id.to_string() }),
+        from_id: edge.from_id.clone(),
+        to_id: edge.to_id.clone(),
+        from_type: node_type_to_proto(edge.from_type),
+        to_type: node_type_to_proto(edge.to_type),
+        edge_type: edge_type_to_proto(edge.edge_type),
+        strength: edge.strength,
+        created_at: Some(timestamp_from_datetime(edge.created_at)),
+        last_reinforced: Some(timestamp_from_datetime(edge.last_reinforced)),
+        access_count: edge.access_count,
+    }
+}
+
 fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
     let (kind, reference, content_hash) = match &evidence.kind {
         brains_core::EvidenceKind::GitCommit { repo, sha } => {
@@ -649,6 +721,48 @@ fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
         validated: evidence.validated,
         last_checked: evidence.last_checked.map(timestamp_from_datetime),
         validation_failures: evidence.validation_failures,
+    }
+}
+
+fn node_type_from_proto(value: i32) -> Result<NodeType, Status> {
+    let parsed = proto::NodeType::try_from(value)
+        .map_err(|_| Status::invalid_argument("invalid node type"))?;
+    match parsed {
+        proto::NodeType::Unspecified => Err(Status::invalid_argument("node type is required")),
+        proto::NodeType::Cue => Ok(NodeType::Cue),
+        proto::NodeType::Note => Ok(NodeType::Note),
+    }
+}
+
+fn edge_type_from_proto(value: i32) -> Result<EdgeType, Status> {
+    let parsed = proto::EdgeType::try_from(value)
+        .map_err(|_| Status::invalid_argument("invalid edge type"))?;
+    match parsed {
+        proto::EdgeType::Unspecified => Err(Status::invalid_argument("edge type is required")),
+        proto::EdgeType::RelatedTo => Ok(EdgeType::RelatedTo),
+        proto::EdgeType::SolvedBy => Ok(EdgeType::SolvedBy),
+        proto::EdgeType::CausedBy => Ok(EdgeType::CausedBy),
+        proto::EdgeType::DependsOn => Ok(EdgeType::DependsOn),
+        proto::EdgeType::LeadsTo => Ok(EdgeType::LeadsTo),
+        proto::EdgeType::Contradicts => Ok(EdgeType::Contradicts),
+    }
+}
+
+fn node_type_to_proto(node_type: NodeType) -> i32 {
+    match node_type {
+        NodeType::Cue => proto::NodeType::Cue as i32,
+        NodeType::Note => proto::NodeType::Note as i32,
+    }
+}
+
+fn edge_type_to_proto(edge_type: EdgeType) -> i32 {
+    match edge_type {
+        EdgeType::RelatedTo => proto::EdgeType::RelatedTo as i32,
+        EdgeType::SolvedBy => proto::EdgeType::SolvedBy as i32,
+        EdgeType::CausedBy => proto::EdgeType::CausedBy as i32,
+        EdgeType::DependsOn => proto::EdgeType::DependsOn as i32,
+        EdgeType::LeadsTo => proto::EdgeType::LeadsTo as i32,
+        EdgeType::Contradicts => proto::EdgeType::Contradicts as i32,
     }
 }
 
