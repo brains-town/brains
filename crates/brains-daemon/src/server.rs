@@ -1,0 +1,85 @@
+//! Daemon server helpers (unix socket + shutdown).
+
+use crate::proto::brains_service_server::BrainsServiceServer;
+use crate::service::BrainsServiceImpl;
+use anyhow::Context;
+use brains_plugin_sqlite::SqliteStorage;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::net::UnixListener;
+use tokio_stream::wrappers::UnixListenerStream;
+use tonic::transport::Server;
+
+/// Resolve the daemon home directory.
+pub fn resolve_home() -> anyhow::Result<PathBuf> {
+    std::env::var("BRAINS_HOME")
+        .map(PathBuf::from)
+        .or_else(|_| {
+            dirs::home_dir()
+                .map(|path| path.join(".brains"))
+                .ok_or_else(|| anyhow::anyhow!("home directory not found"))
+        })
+}
+
+/// Default socket path for the daemon.
+pub fn socket_path(home: &Path) -> PathBuf {
+    home.join("sockets").join("brainsd.sock")
+}
+
+/// Run the daemon with a sqlite-backed storage.
+pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
+    std::fs::create_dir_all(&home)?;
+    std::fs::create_dir_all(home.join("sockets"))?;
+
+    let db_path = home.join("brains.db");
+    let storage = Arc::new(SqliteStorage::new(&db_path)?);
+    storage.init()?;
+
+    tracing::info!("brainsd started with db at {:?}", db_path);
+
+    let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage));
+    let socket_path = socket_path(&home);
+    serve_unix_socket(socket_path, service).await
+}
+
+/// Serve the gRPC service over a unix socket with graceful shutdown.
+pub async fn serve_unix_socket(
+    socket_path: impl AsRef<Path>,
+    service: BrainsServiceServer<BrainsServiceImpl>,
+) -> anyhow::Result<()> {
+    let socket_path = socket_path.as_ref();
+
+    if socket_path.exists() {
+        std::fs::remove_file(socket_path)
+            .with_context(|| format!("remove existing socket at {}", socket_path.display()))?;
+    }
+
+    if let Some(parent) = socket_path.parent() {
+        std::fs::create_dir_all(parent).with_context(|| {
+            format!("create socket directory at {}", parent.display())
+        })?;
+    }
+
+    let listener = UnixListener::bind(socket_path)
+        .with_context(|| format!("bind unix socket at {}", socket_path.display()))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(socket_path, std::fs::Permissions::from_mode(0o600))?;
+    }
+
+    tracing::info!("Listening on unix socket: {}", socket_path.display());
+
+    let stream = UnixListenerStream::new(listener);
+    Server::builder()
+        .add_service(service)
+        .serve_with_incoming(stream)
+        .await?;
+
+    if socket_path.exists() {
+        std::fs::remove_file(socket_path)?;
+    }
+
+    Ok(())
+}
