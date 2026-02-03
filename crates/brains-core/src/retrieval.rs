@@ -1,7 +1,8 @@
 //! Retrieval pipeline types and scoring structures.
 
-use crate::{Cue, Note};
-use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
+use crate::graph::{GraphNode, GraphTraversal};
+use crate::{Cue, Note, Result};
+use brains_plugin_traits::{GraphIndex, KeywordMatch as PluginKeywordMatch};
 use chrono::{DateTime, Duration, Utc};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -54,6 +55,15 @@ impl Default for SearchWeights {
     fn default() -> Self {
         Self { cue: 0.5, keyword: 0.3, recency: 0.1, confidence: 0.1 }
     }
+}
+
+/// A graph-derived candidate note.
+#[derive(Debug, Clone)]
+pub struct GraphCandidate {
+    pub note_id: String,
+    pub score: f64,
+    pub path: Vec<GraphNode>,
+    pub depth: usize,
 }
 
 /// Generate cue candidates from a query using exact, alias, and fuzzy matching.
@@ -186,4 +196,59 @@ pub fn recency_score(note: &Note, now: DateTime<Utc>) -> f64 {
 #[must_use]
 pub fn confidence_score(note: &Note) -> f64 {
     note.confidence.clamp(0.0, 1.0)
+}
+
+/// Expand graph neighbors from seed nodes into candidate notes.
+///
+/// # Errors
+/// Returns an error if graph traversal fails.
+pub async fn graph_candidates<G: GraphIndex>(
+    graph: G,
+    seeds: &[GraphNode],
+    max_hops: usize,
+    min_strength: f64,
+    limit: usize,
+) -> Result<Vec<GraphCandidate>> {
+    if max_hops == 0 || seeds.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let traversal = GraphTraversal::new(graph);
+    let mut by_note: HashMap<String, GraphCandidate> = HashMap::new();
+
+    for seed in seeds {
+        let results = traversal.bfs(seed, max_hops, min_strength, None).await?;
+        for result in results {
+            let GraphNode::Note(note_id) = result.node else {
+                continue;
+            };
+
+            let depth = result.depth.max(1);
+            let score = (result.cumulative_strength / depth as f64).clamp(0.0, 1.0);
+            let entry = by_note.entry(note_id.to_string()).or_insert_with(|| GraphCandidate {
+                note_id: note_id.to_string(),
+                score,
+                path: result.path.clone(),
+                depth: result.depth,
+            });
+
+            if score > entry.score {
+                entry.score = score;
+                entry.path = result.path.clone();
+                entry.depth = result.depth;
+            }
+        }
+    }
+
+    let mut candidates: Vec<GraphCandidate> = by_note.into_values().collect();
+    candidates.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| a.note_id.cmp(&b.note_id))
+    });
+    if candidates.len() > limit {
+        candidates.truncate(limit);
+    }
+    Ok(candidates)
 }
