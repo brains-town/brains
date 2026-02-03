@@ -1,6 +1,5 @@
 //! Brains Daemon - gRPC server for memory operations
 
-use anyhow::Context;
 use brains_plugin_sqlite::SqliteStorage;
 use std::path::PathBuf;
 
