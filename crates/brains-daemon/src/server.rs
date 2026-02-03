@@ -4,6 +4,7 @@ use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
 use brains_plugin_sqlite::SqliteStorage;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::net::UnixListener;
@@ -47,6 +48,15 @@ pub async fn serve_unix_socket(
     socket_path: impl AsRef<Path>,
     service: BrainsServiceServer<BrainsServiceImpl>,
 ) -> anyhow::Result<()> {
+    serve_unix_socket_with_shutdown(socket_path, service, shutdown_signal()).await
+}
+
+/// Serve the gRPC service over a unix socket with a custom shutdown future.
+pub async fn serve_unix_socket_with_shutdown(
+    socket_path: impl AsRef<Path>,
+    service: BrainsServiceServer<BrainsServiceImpl>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     let socket_path = socket_path.as_ref();
 
     if socket_path.exists() {
@@ -74,7 +84,7 @@ pub async fn serve_unix_socket(
     let stream = UnixListenerStream::new(listener);
     Server::builder()
         .add_service(service)
-        .serve_with_incoming(stream)
+        .serve_with_incoming_shutdown(stream, shutdown)
         .await?;
 
     if socket_path.exists() {
@@ -82,4 +92,35 @@ pub async fn serve_unix_socket(
     }
 
     Ok(())
+}
+
+/// Wait for a shutdown signal (Ctrl+C or SIGTERM).
+pub async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!("Failed to install Ctrl+C handler: {error}");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => {
+                tracing::error!("Failed to install terminate signal handler: {error}");
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+
+    tracing::info!("Shutdown signal received");
 }
