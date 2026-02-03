@@ -1,4 +1,4 @@
-//! SQLite error types
+//! `SQLite` error types
 
 use thiserror::Error;
 
@@ -33,9 +33,8 @@ impl From<SqliteError> for brains_plugin_traits::PluginError {
             SqliteError::AlreadyExists(msg) => Self::AlreadyExists(msg),
             SqliteError::Database(e) => Self::Query(e.to_string()),
             SqliteError::Json(e) => Self::InvalidInput(e.to_string()),
-            SqliteError::Migration(msg) => Self::Internal(msg),
+            SqliteError::Migration(msg) | SqliteError::TaskJoin(msg) => Self::Internal(msg),
             SqliteError::Io(e) => Self::Io(e),
-            SqliteError::TaskJoin(msg) => Self::Internal(msg),
         }
     }
 }

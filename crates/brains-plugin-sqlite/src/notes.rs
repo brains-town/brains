@@ -6,6 +6,9 @@ use rusqlite::{OptionalExtension, params};
 
 impl SqliteStorage {
     /// Insert a new note
+    ///
+    /// # Errors
+    /// Returns an error if the insert fails.
     pub async fn insert_note(&self, note: &NoteRecord) -> Result<()> {
         let note = note.clone();
         self.with_conn(move |conn| {
@@ -34,7 +37,7 @@ impl SqliteStorage {
                     note.created_at,
                     note.updated_at,
                     note.last_accessed,
-                    note.access_count as i64,
+                    note.access_count.cast_signed(),
                 ],
             )?;
             Ok(())
@@ -43,6 +46,9 @@ impl SqliteStorage {
     }
 
     /// Get a note by ID
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_note(&self, id: &str) -> Result<Option<NoteRecord>> {
         let id = id.to_string();
         self.with_conn(move |conn| {
@@ -64,7 +70,7 @@ impl SqliteStorage {
                             created_at: row.get(7)?,
                             updated_at: row.get(8)?,
                             last_accessed: row.get(9)?,
-                            access_count: row.get::<_, i64>(10)? as u64,
+                            access_count: row.get::<_, i64>(10)?.cast_unsigned(),
                         })
                     },
                 )
@@ -75,6 +81,9 @@ impl SqliteStorage {
     }
 
     /// Update an existing note
+    ///
+    /// # Errors
+    /// Returns an error if the update fails or the note is missing.
     pub async fn update_note(&self, note: &NoteRecord) -> Result<()> {
         let note = note.clone();
         self.with_conn(move |conn| {
@@ -100,7 +109,7 @@ impl SqliteStorage {
                     note.metadata_json,
                     note.updated_at,
                     note.last_accessed,
-                    note.access_count as i64,
+                    note.access_count.cast_signed(),
                 ],
             )?;
 
@@ -114,6 +123,9 @@ impl SqliteStorage {
     }
 
     /// Delete a note by ID
+    ///
+    /// # Errors
+    /// Returns an error if the delete fails or the note is missing.
     pub async fn delete_note(&self, id: &str) -> Result<()> {
         let id = id.to_string();
         self.with_conn(move |conn| {
@@ -127,7 +139,12 @@ impl SqliteStorage {
     }
 
     /// List notes with pagination
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn list_notes(&self, limit: usize, offset: usize) -> Result<Vec<NoteRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let offset = i64::try_from(offset).unwrap_or(i64::MAX);
         self.with_conn(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, content, summary, context_id, location, confidence, metadata_json, \
@@ -137,7 +154,7 @@ impl SqliteStorage {
                  LIMIT ?1 OFFSET ?2",
             )?;
 
-            let rows = stmt.query_map(params![limit as i64, offset as i64], |row| {
+            let rows = stmt.query_map(params![limit, offset], |row| {
                 Ok(NoteRecord {
                     id: row.get(0)?,
                     content: row.get(1)?,
@@ -149,7 +166,7 @@ impl SqliteStorage {
                     created_at: row.get(7)?,
                     updated_at: row.get(8)?,
                     last_accessed: row.get(9)?,
-                    access_count: row.get::<_, i64>(10)? as u64,
+                    access_count: row.get::<_, i64>(10)?.cast_unsigned(),
                 })
             })?;
 

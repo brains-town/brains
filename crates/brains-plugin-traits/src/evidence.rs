@@ -16,7 +16,7 @@ pub struct ValidationResult {
 /// Implementations validate and resolve evidence references.
 #[async_trait]
 pub trait EvidenceResolver: Send + Sync {
-    /// The kind of evidence this resolver handles (e.g., "git_commit", "file", "url")
+    /// The kind of evidence this resolver handles (e.g., "`git_commit`", "`file`", "`url`")
     fn kind(&self) -> &'static str;
 
     /// Validate an evidence reference

@@ -57,15 +57,14 @@ async fn note_crud_roundtrip() {
     let mut note = test_note("note_1", "hello");
     storage.insert_note(&note).await.expect("insert note");
 
-    let fetched = storage.get_note("note_1").await.expect("get note");
-    assert!(fetched.is_some());
-    assert_eq!(fetched.unwrap().content, "hello");
+    let fetched = storage.get_note("note_1").await.expect("get note").expect("note should exist");
+    assert_eq!(fetched.content, "hello");
 
     note.content = "updated".to_string();
     storage.update_note(&note).await.expect("update note");
 
-    let fetched = storage.get_note("note_1").await.expect("get note");
-    assert_eq!(fetched.unwrap().content, "updated");
+    let fetched = storage.get_note("note_1").await.expect("get note").expect("note should exist");
+    assert_eq!(fetched.content, "updated");
 
     let notes = storage.list_notes(10, 0).await.expect("list notes");
     assert_eq!(notes.len(), 1);
@@ -83,9 +82,8 @@ async fn cue_crud_and_aliases() {
     let mut cue = test_cue("cue_1", "auth-error");
     storage.insert_cue(&cue).await.expect("insert cue");
 
-    let fetched = storage.get_cue("cue_1").await.expect("get cue");
-    assert!(fetched.is_some());
-    assert_eq!(fetched.unwrap().text, "auth-error");
+    let fetched = storage.get_cue("cue_1").await.expect("get cue").expect("cue should exist");
+    assert_eq!(fetched.text, "auth-error");
 
     cue.text = "auth-failure".to_string();
     storage.update_cue(&cue).await.expect("update cue");
@@ -134,15 +132,14 @@ async fn edge_crud_roundtrip() {
     let mut edge = test_edge("edge_1", "cue_1", "note_1");
     storage.insert_edge(&edge).await.expect("insert edge");
 
-    let fetched = storage.get_edge("edge_1").await.expect("get edge");
-    assert!(fetched.is_some());
-    assert_eq!(fetched.unwrap().edge_type, "related_to");
+    let fetched = storage.get_edge("edge_1").await.expect("get edge").expect("edge should exist");
+    assert_eq!(fetched.edge_type, "related_to");
 
     edge.strength = 0.9;
     storage.update_edge(&edge).await.expect("update edge");
 
-    let fetched = storage.get_edge("edge_1").await.expect("get edge");
-    assert_eq!(fetched.unwrap().strength, 0.9);
+    let fetched = storage.get_edge("edge_1").await.expect("get edge").expect("edge should exist");
+    assert!((fetched.strength - 0.9).abs() < f64::EPSILON);
 
     storage.delete_edge("edge_1").await.expect("delete edge");
     let fetched = storage.get_edge("edge_1").await.expect("get edge");

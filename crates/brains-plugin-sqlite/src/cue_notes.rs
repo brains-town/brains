@@ -5,6 +5,9 @@ use rusqlite::params;
 
 impl SqliteStorage {
     /// Link a cue to a note
+    ///
+    /// # Errors
+    /// Returns an error if the insert fails.
     pub async fn link_cue_note(&self, cue_id: &str, note_id: &str) -> Result<()> {
         let cue_id = cue_id.to_string();
         let note_id = note_id.to_string();
@@ -19,6 +22,9 @@ impl SqliteStorage {
     }
 
     /// Unlink a cue from a note
+    ///
+    /// # Errors
+    /// Returns an error if the delete fails.
     pub async fn unlink_cue_note(&self, cue_id: &str, note_id: &str) -> Result<()> {
         let cue_id = cue_id.to_string();
         let note_id = note_id.to_string();
@@ -33,6 +39,9 @@ impl SqliteStorage {
     }
 
     /// Get note IDs linked to a cue
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_notes_for_cue(&self, cue_id: &str) -> Result<Vec<String>> {
         let cue_id = cue_id.to_string();
         self.with_conn(move |conn| {
@@ -51,6 +60,9 @@ impl SqliteStorage {
     }
 
     /// Get cue IDs linked to a note
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_cues_for_note(&self, note_id: &str) -> Result<Vec<String>> {
         let note_id = note_id.to_string();
         self.with_conn(move |conn| {

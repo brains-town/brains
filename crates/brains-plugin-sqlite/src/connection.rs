@@ -1,4 +1,4 @@
-//! SQLite connection management
+//! `SQLite` connection management
 
 use crate::{Result, error::SqliteError, migrations};
 use parking_lot::Mutex;
@@ -7,13 +7,13 @@ use std::path::Path;
 use std::sync::Arc;
 use tracing::{debug, info};
 
-/// SQLite storage implementation
+/// `SQLite` storage implementation
 pub struct SqliteStorage {
     conn: Arc<Mutex<Connection>>,
 }
 
 impl SqliteStorage {
-    /// Create a new SQLite storage instance
+    /// Create a new `SQLite` storage instance
     ///
     /// # Errors
     /// Returns error if database cannot be opened
@@ -63,7 +63,7 @@ impl SqliteStorage {
         Ok(())
     }
 
-    /// Execute a function with the connection, wrapped in spawn_blocking
+    /// Execute a function with the connection, wrapped in `spawn_blocking`
     /// to avoid blocking the async runtime
     pub(crate) async fn with_conn<F, T>(&self, f: F) -> Result<T>
     where

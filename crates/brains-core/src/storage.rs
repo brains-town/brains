@@ -144,6 +144,10 @@ fn edge_type_to_string(edge_type: EdgeType) -> &'static str {
     }
 }
 
+/// Convert a domain note into a storage record.
+///
+/// # Errors
+/// Returns an error if the note metadata cannot be serialized to JSON.
 pub fn note_to_record(note: &Note) -> Result<NoteRecord> {
     let metadata_json =
         serde_json::to_string(&note.metadata).map_err(|e| Error::Internal(e.to_string()))?;
@@ -163,6 +167,10 @@ pub fn note_to_record(note: &Note) -> Result<NoteRecord> {
     })
 }
 
+/// Convert a storage record into a domain note.
+///
+/// # Errors
+/// Returns an error if JSON metadata or timestamps are invalid.
 pub fn note_from_record(record: NoteRecord) -> Result<Note> {
     let metadata = serde_json::from_str(&record.metadata_json)
         .map_err(|e| Error::InvalidInput(e.to_string()))?;
@@ -184,6 +192,10 @@ pub fn note_from_record(record: NoteRecord) -> Result<Note> {
     })
 }
 
+/// Convert a domain cue into a storage record.
+///
+/// # Errors
+/// Returns an error if the cue cannot be represented as a record.
 pub fn cue_to_record(cue: &Cue) -> Result<CueRecord> {
     Ok(CueRecord {
         id: cue.id.to_string(),
@@ -196,6 +208,10 @@ pub fn cue_to_record(cue: &Cue) -> Result<CueRecord> {
     })
 }
 
+/// Convert a storage record into a domain cue.
+///
+/// # Errors
+/// Returns an error if timestamps or types are invalid.
 pub fn cue_from_record(record: CueRecord) -> Result<Cue> {
     Ok(Cue {
         id: CueId::from_string(record.id),
@@ -210,6 +226,10 @@ pub fn cue_from_record(record: CueRecord) -> Result<Cue> {
     })
 }
 
+/// Convert a domain edge into a storage record.
+///
+/// # Errors
+/// Returns an error if the edge cannot be represented as a record.
 pub fn edge_to_record(edge: &Edge) -> Result<EdgeRecord> {
     Ok(EdgeRecord {
         id: edge.id.to_string(),
@@ -225,6 +245,10 @@ pub fn edge_to_record(edge: &Edge) -> Result<EdgeRecord> {
     })
 }
 
+/// Convert a storage record into a domain edge.
+///
+/// # Errors
+/// Returns an error if timestamps or types are invalid.
 pub fn edge_from_record(record: EdgeRecord) -> Result<Edge> {
     Ok(Edge {
         id: EdgeId::from_string(record.id),

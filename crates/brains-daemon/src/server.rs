@@ -12,22 +12,27 @@ use tokio_stream::wrappers::UnixListenerStream;
 use tonic::transport::Server;
 
 /// Resolve the daemon home directory.
+///
+/// # Errors
+/// Returns an error if the home directory cannot be determined.
 pub fn resolve_home() -> anyhow::Result<PathBuf> {
-    std::env::var("BRAINS_HOME")
-        .map(PathBuf::from)
-        .or_else(|_| {
-            dirs::home_dir()
-                .map(|path| path.join(".brains"))
-                .ok_or_else(|| anyhow::anyhow!("home directory not found"))
-        })
+    std::env::var("BRAINS_HOME").map(PathBuf::from).or_else(|_| {
+        dirs::home_dir()
+            .map(|path| path.join(".brains"))
+            .ok_or_else(|| anyhow::anyhow!("home directory not found"))
+    })
 }
 
 /// Default socket path for the daemon.
+#[must_use]
 pub fn socket_path(home: &Path) -> PathBuf {
     home.join("sockets").join("brainsd.sock")
 }
 
 /// Run the daemon with a sqlite-backed storage.
+///
+/// # Errors
+/// Returns an error if storage initialization or socket serving fails.
 pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     std::fs::create_dir_all(&home)?;
     std::fs::create_dir_all(home.join("sockets"))?;
@@ -44,6 +49,9 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
 }
 
 /// Serve the gRPC service over a unix socket with graceful shutdown.
+///
+/// # Errors
+/// Returns an error if the socket cannot be created or the server fails.
 pub async fn serve_unix_socket(
     socket_path: impl AsRef<Path>,
     service: BrainsServiceServer<BrainsServiceImpl>,
@@ -52,6 +60,9 @@ pub async fn serve_unix_socket(
 }
 
 /// Serve the gRPC service over a unix socket with a custom shutdown future.
+///
+/// # Errors
+/// Returns an error if the socket cannot be created or the server fails.
 pub async fn serve_unix_socket_with_shutdown(
     socket_path: impl AsRef<Path>,
     service: BrainsServiceServer<BrainsServiceImpl>,
@@ -65,9 +76,8 @@ pub async fn serve_unix_socket_with_shutdown(
     }
 
     if let Some(parent) = socket_path.parent() {
-        std::fs::create_dir_all(parent).with_context(|| {
-            format!("create socket directory at {}", parent.display())
-        })?;
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("create socket directory at {}", parent.display()))?;
     }
 
     let listener = UnixListener::bind(socket_path)
@@ -82,10 +92,7 @@ pub async fn serve_unix_socket_with_shutdown(
     tracing::info!("Listening on unix socket: {}", socket_path.display());
 
     let stream = UnixListenerStream::new(listener);
-    Server::builder()
-        .add_service(service)
-        .serve_with_incoming_shutdown(stream, shutdown)
-        .await?;
+    Server::builder().add_service(service).serve_with_incoming_shutdown(stream, shutdown).await?;
 
     if socket_path.exists() {
         std::fs::remove_file(socket_path)?;

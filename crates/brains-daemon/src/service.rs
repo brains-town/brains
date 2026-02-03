@@ -1,19 +1,9 @@
 //! gRPC service implementation for Brains.
 
 use crate::proto::{
-    self,
-    brains_service_server::BrainsService,
-    AddCueAliasRequest,
-    AddNoteRequest,
-    ArchiveNoteRequest,
-    DeleteNoteRequest,
-    GetNoteRequest,
-    HealthRequest,
-    PromoteNoteRequest,
-    SearchCuesRequest,
-    SearchRequest,
-    UpdateNoteRequest,
-    UpsertCueRequest,
+    self, AddCueAliasRequest, AddNoteRequest, ArchiveNoteRequest, DeleteNoteRequest,
+    GetNoteRequest, HealthRequest, PromoteNoteRequest, SearchCuesRequest, SearchRequest,
+    UpdateNoteRequest, UpsertCueRequest, brains_service_server::BrainsService,
 };
 use brains_core::storage::{cue_from_record, cue_to_record, note_from_record, note_to_record};
 use brains_core::{Cue, CueId, Note, NoteId, NoteLocation};
@@ -25,78 +15,52 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
-/// gRPC service implementation backed by SQLite storage.
+/// gRPC service implementation backed by `SQLite` storage.
 #[derive(Clone)]
 pub struct BrainsServiceImpl {
     storage: Arc<SqliteStorage>,
 }
 
 impl BrainsServiceImpl {
-    /// Create a new gRPC service backed by SQLite storage.
+    /// Create a new gRPC service backed by `SQLite` storage.
     #[must_use]
     pub fn new(storage: Arc<SqliteStorage>) -> Self {
         Self { storage }
     }
 
     async fn load_note(&self, note_id: &str) -> Result<Note, Status> {
-        let record = self
-            .storage
-            .get_note(note_id)
-            .await
-            .map_err(map_sqlite_error)?;
+        let record = self.storage.get_note(note_id).await.map_err(map_sqlite_error)?;
         let record = record.ok_or_else(|| Status::not_found("note not found"))?;
         let mut note = note_from_record(record).map_err(map_core_error)?;
-        let cue_ids = self
-            .storage
-            .get_cues_for_note(note_id)
-            .await
-            .map_err(map_sqlite_error)?;
+        let cue_ids = self.storage.get_cues_for_note(note_id).await.map_err(map_sqlite_error)?;
         note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
         Ok(note)
     }
 
     async fn load_cue(&self, cue_id: &str) -> Result<Cue, Status> {
-        let record = self
-            .storage
-            .get_cue(cue_id)
-            .await
-            .map_err(map_sqlite_error)?;
+        let record = self.storage.get_cue(cue_id).await.map_err(map_sqlite_error)?;
         let record = record.ok_or_else(|| Status::not_found("cue not found"))?;
         self.build_cue(record).await
     }
 
     async fn build_cue(&self, record: CueRecord) -> Result<Cue, Status> {
         let mut cue = cue_from_record(record).map_err(map_core_error)?;
-        let aliases = self
-            .storage
-            .get_cue_aliases(cue.id.as_str())
-            .await
-            .map_err(map_sqlite_error)?;
-        let note_ids = self
-            .storage
-            .get_notes_for_cue(cue.id.as_str())
-            .await
-            .map_err(map_sqlite_error)?;
+        let aliases =
+            self.storage.get_cue_aliases(cue.id.as_str()).await.map_err(map_sqlite_error)?;
+        let note_ids =
+            self.storage.get_notes_for_cue(cue.id.as_str()).await.map_err(map_sqlite_error)?;
         cue.aliases = aliases;
         cue.note_ids = note_ids.into_iter().map(NoteId::from_string).collect();
         Ok(cue)
     }
 
     async fn ensure_cue(&self, text: &str) -> Result<Cue, Status> {
-        if let Some(record) = self
-            .storage
-            .get_cue_by_text(text)
-            .await
-            .map_err(map_sqlite_error)?
-        {
+        if let Some(record) = self.storage.get_cue_by_text(text).await.map_err(map_sqlite_error)? {
             return self.build_cue(record).await;
         }
 
-        if let Some(cue_id) = self
-            .storage
-            .find_cue_by_alias(text)
-            .await
-            .map_err(map_sqlite_error)?
+        if let Some(cue_id) =
+            self.storage.find_cue_by_alias(text).await.map_err(map_sqlite_error)?
         {
             return self.load_cue(&cue_id).await;
         }
@@ -246,10 +210,7 @@ impl BrainsService for BrainsServiceImpl {
     ) -> Result<Response<()>, Status> {
         let req = request.into_inner();
         Self::validate_required(&req.id, "id")?;
-        self.storage
-            .delete_note(&req.id)
-            .await
-            .map_err(map_sqlite_error)?;
+        self.storage.delete_note(&req.id).await.map_err(map_sqlite_error)?;
         Ok(Response::new(()))
     }
 
@@ -260,11 +221,8 @@ impl BrainsService for BrainsServiceImpl {
         let req = request.into_inner();
         Self::validate_required(&req.text, "text")?;
 
-        let mut cue = if let Some(record) = self
-            .storage
-            .get_cue_by_text(&req.text)
-            .await
-            .map_err(map_sqlite_error)?
+        let mut cue = if let Some(record) =
+            self.storage.get_cue_by_text(&req.text).await.map_err(map_sqlite_error)?
         {
             self.build_cue(record).await?
         } else {
@@ -276,29 +234,14 @@ impl BrainsService for BrainsServiceImpl {
         }
 
         let record = cue_to_record(&cue).map_err(map_core_error)?;
-        if self
-            .storage
-            .get_cue(cue.id.as_str())
-            .await
-            .map_err(map_sqlite_error)?
-            .is_some()
-        {
-            self.storage
-                .update_cue(&record)
-                .await
-                .map_err(map_sqlite_error)?;
+        if self.storage.get_cue(cue.id.as_str()).await.map_err(map_sqlite_error)?.is_some() {
+            self.storage.update_cue(&record).await.map_err(map_sqlite_error)?;
         } else {
-            self.storage
-                .insert_cue(&record)
-                .await
-                .map_err(map_sqlite_error)?;
+            self.storage.insert_cue(&record).await.map_err(map_sqlite_error)?;
         }
 
         for alias in &cue.aliases {
-            self.storage
-                .add_cue_alias(cue.id.as_str(), alias)
-                .await
-                .map_err(map_sqlite_error)?;
+            self.storage.add_cue_alias(cue.id.as_str(), alias).await.map_err(map_sqlite_error)?;
         }
 
         let cue = self.load_cue(cue.id.as_str()).await?;
@@ -313,10 +256,7 @@ impl BrainsService for BrainsServiceImpl {
         Self::validate_required(&req.cue_id, "cue_id")?;
         Self::validate_required(&req.alias, "alias")?;
         let _cue = self.load_cue(&req.cue_id).await?;
-        self.storage
-            .add_cue_alias(&req.cue_id, &req.alias)
-            .await
-            .map_err(map_sqlite_error)?;
+        self.storage.add_cue_alias(&req.cue_id, &req.alias).await.map_err(map_sqlite_error)?;
         let cue = self.load_cue(&req.cue_id).await?;
         Ok(Response::new(cue_to_proto(&cue)))
     }
@@ -328,10 +268,7 @@ impl BrainsService for BrainsServiceImpl {
         let req = request.into_inner();
         Self::validate_required(&req.cue_id, "cue_id")?;
         Self::validate_required(&req.note_id, "note_id")?;
-        self.storage
-            .link_cue_note(&req.cue_id, &req.note_id)
-            .await
-            .map_err(map_sqlite_error)?;
+        self.storage.link_cue_note(&req.cue_id, &req.note_id).await.map_err(map_sqlite_error)?;
         Ok(Response::new(()))
     }
 
@@ -342,10 +279,7 @@ impl BrainsService for BrainsServiceImpl {
         let req = request.into_inner();
         Self::validate_required(&req.cue_id, "cue_id")?;
         Self::validate_required(&req.note_id, "note_id")?;
-        self.storage
-            .unlink_cue_note(&req.cue_id, &req.note_id)
-            .await
-            .map_err(map_sqlite_error)?;
+        self.storage.unlink_cue_note(&req.cue_id, &req.note_id).await.map_err(map_sqlite_error)?;
         Ok(Response::new(()))
     }
 
@@ -360,11 +294,7 @@ impl BrainsService for BrainsServiceImpl {
             return Ok(Response::new(proto::SearchCuesResponse { cues: Vec::new() }));
         }
 
-        let records = self
-            .storage
-            .search_cues(query, limit)
-            .await
-            .map_err(map_sqlite_error)?;
+        let records = self.storage.search_cues(query, limit).await.map_err(map_sqlite_error)?;
         let mut cues = Vec::new();
         for record in records {
             let cue = self.build_cue(record).await?;
@@ -385,11 +315,7 @@ impl BrainsService for BrainsServiceImpl {
             return Ok(Response::new(proto::SearchResponse { results: Vec::new() }));
         }
 
-        let records = self
-            .storage
-            .search_cues(query, limit)
-            .await
-            .map_err(map_sqlite_error)?;
+        let records = self.storage.search_cues(query, limit).await.map_err(map_sqlite_error)?;
 
         let mut results: HashMap<String, proto::SearchResult> = HashMap::new();
         for record in records {
@@ -398,11 +324,8 @@ impl BrainsService for BrainsServiceImpl {
             }
             let cue = self.build_cue(record).await?;
             let cue_proto = cue_to_proto(&cue);
-            for note_id in self
-                .storage
-                .get_notes_for_cue(cue.id.as_str())
-                .await
-                .map_err(map_sqlite_error)?
+            for note_id in
+                self.storage.get_notes_for_cue(cue.id.as_str()).await.map_err(map_sqlite_error)?
             {
                 if results.len() >= limit {
                     break;
@@ -412,31 +335,24 @@ impl BrainsService for BrainsServiceImpl {
                         Some(record) => note_from_record(record).map_err(map_core_error)?,
                         None => continue,
                     };
-                let cue_ids = self
-                    .storage
-                    .get_cues_for_note(&note_id)
-                    .await
-                    .map_err(map_sqlite_error)?;
+                let cue_ids =
+                    self.storage.get_cues_for_note(&note_id).await.map_err(map_sqlite_error)?;
                 note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
 
                 if !note_matches_filters(&note, &req)? {
                     continue;
                 }
 
-                let entry = results.entry(note_id.clone()).or_insert_with(|| {
-                    proto::SearchResult {
-                        note: Some(note_to_proto(&note)),
-                        score: 1.0,
-                        matched_cues: Vec::new(),
-                    }
+                let entry = results.entry(note_id.clone()).or_insert_with(|| proto::SearchResult {
+                    note: Some(note_to_proto(&note)),
+                    score: 1.0,
+                    matched_cues: Vec::new(),
                 });
                 entry.matched_cues.push(cue_proto.clone());
             }
         }
 
-        Ok(Response::new(proto::SearchResponse {
-            results: results.into_values().collect(),
-        }))
+        Ok(Response::new(proto::SearchResponse { results: results.into_values().collect() }))
     }
 
     async fn add_edge(
@@ -509,10 +425,10 @@ fn note_matches_filters(note: &Note, req: &SearchRequest) -> Result<bool, Status
         }
     }
 
-    if let Some(min_confidence) = req.min_confidence {
-        if note.confidence < min_confidence {
-            return Ok(false);
-        }
+    if let Some(min_confidence) = req.min_confidence
+        && note.confidence < min_confidence
+    {
+        return Ok(false);
     }
 
     if !req.metadata_filters.is_empty() {
@@ -573,31 +489,21 @@ fn cue_to_proto(cue: &Cue) -> proto::Cue {
 
 fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
     let (kind, reference, content_hash) = match &evidence.kind {
-        brains_core::EvidenceKind::GitCommit { repo, sha } => (
-            proto::EvidenceKind::GitCommit as i32,
-            format!("{repo}@{sha}"),
-            None,
-        ),
-        brains_core::EvidenceKind::File { path, hash } => (
-            proto::EvidenceKind::File as i32,
-            path.to_string(),
-            hash.clone(),
-        ),
-        brains_core::EvidenceKind::Url { url } => (
-            proto::EvidenceKind::Url as i32,
-            url.to_string(),
-            None,
-        ),
-        brains_core::EvidenceKind::Code { file, line_start, line_end } => (
-            proto::EvidenceKind::Code as i32,
-            format!("{file}:{line_start}-{line_end}"),
-            None,
-        ),
-        brains_core::EvidenceKind::Terminal { command, output_hash } => (
-            proto::EvidenceKind::Terminal as i32,
-            command.to_string(),
-            output_hash.clone(),
-        ),
+        brains_core::EvidenceKind::GitCommit { repo, sha } => {
+            (proto::EvidenceKind::GitCommit as i32, format!("{repo}@{sha}"), None)
+        }
+        brains_core::EvidenceKind::File { path, hash } => {
+            (proto::EvidenceKind::File as i32, path.clone(), hash.clone())
+        }
+        brains_core::EvidenceKind::Url { url } => {
+            (proto::EvidenceKind::Url as i32, url.clone(), None)
+        }
+        brains_core::EvidenceKind::Code { file, line_start, line_end } => {
+            (proto::EvidenceKind::Code as i32, format!("{file}:{line_start}-{line_end}"), None)
+        }
+        brains_core::EvidenceKind::Terminal { command, output_hash } => {
+            (proto::EvidenceKind::Terminal as i32, command.clone(), output_hash.clone())
+        }
     };
 
     proto::Evidence {
@@ -612,10 +518,8 @@ fn evidence_to_proto(evidence: &brains_core::Evidence) -> proto::Evidence {
 }
 
 fn timestamp_from_datetime(datetime: DateTime<Utc>) -> Timestamp {
-    Timestamp {
-        seconds: datetime.timestamp(),
-        nanos: datetime.timestamp_subsec_nanos() as i32,
-    }
+    let nanos = i32::try_from(datetime.timestamp_subsec_nanos()).unwrap_or(i32::MAX);
+    Timestamp { seconds: datetime.timestamp(), nanos }
 }
 
 fn map_sqlite_error(error: SqliteError) -> Status {
@@ -624,9 +528,10 @@ fn map_sqlite_error(error: SqliteError) -> Status {
         SqliteError::AlreadyExists(message) => Status::already_exists(message),
         SqliteError::Json(message) => Status::invalid_argument(message.to_string()),
         SqliteError::Database(message) => Status::internal(message.to_string()),
-        SqliteError::Migration(message) => Status::internal(message),
+        SqliteError::Migration(message) | SqliteError::TaskJoin(message) => {
+            Status::internal(message)
+        }
         SqliteError::Io(message) => Status::internal(message.to_string()),
-        SqliteError::TaskJoin(message) => Status::internal(message),
     }
 }
 

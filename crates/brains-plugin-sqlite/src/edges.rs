@@ -6,6 +6,9 @@ use rusqlite::{OptionalExtension, params};
 
 impl SqliteStorage {
     /// Insert a new edge
+    ///
+    /// # Errors
+    /// Returns an error if the database insert fails.
     pub async fn insert_edge(&self, edge: &EdgeRecord) -> Result<()> {
         let edge = edge.clone();
         self.with_conn(move |conn| {
@@ -32,7 +35,7 @@ impl SqliteStorage {
                     edge.strength,
                     edge.created_at,
                     edge.last_reinforced,
-                    edge.access_count as i64,
+                    edge.access_count.cast_signed(),
                 ],
             )?;
             Ok(())
@@ -41,6 +44,9 @@ impl SqliteStorage {
     }
 
     /// Get an edge by ID
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_edge(&self, id: &str) -> Result<Option<EdgeRecord>> {
         let id = id.to_string();
         self.with_conn(move |conn| {
@@ -61,7 +67,7 @@ impl SqliteStorage {
                             strength: row.get(6)?,
                             created_at: row.get(7)?,
                             last_reinforced: row.get(8)?,
-                            access_count: row.get::<_, i64>(9)? as u64,
+                            access_count: row.get::<_, i64>(9)?.cast_unsigned(),
                         })
                     },
                 )
@@ -72,6 +78,9 @@ impl SqliteStorage {
     }
 
     /// Update an existing edge
+    ///
+    /// # Errors
+    /// Returns an error if the update fails or the edge is missing.
     pub async fn update_edge(&self, edge: &EdgeRecord) -> Result<()> {
         let edge = edge.clone();
         self.with_conn(move |conn| {
@@ -95,7 +104,7 @@ impl SqliteStorage {
                     edge.edge_type,
                     edge.strength,
                     edge.last_reinforced,
-                    edge.access_count as i64,
+                    edge.access_count.cast_signed(),
                 ],
             )?;
 
@@ -109,6 +118,9 @@ impl SqliteStorage {
     }
 
     /// Delete an edge by ID
+    ///
+    /// # Errors
+    /// Returns an error if the delete fails or the edge is missing.
     pub async fn delete_edge(&self, id: &str) -> Result<()> {
         let id = id.to_string();
         self.with_conn(move |conn| {
@@ -122,6 +134,9 @@ impl SqliteStorage {
     }
 
     /// Get edges from a node
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_edges_from(&self, node_id: &str, node_type: &str) -> Result<Vec<EdgeRecord>> {
         let node_id = node_id.to_string();
         let node_type = node_type.to_string();
@@ -142,7 +157,7 @@ impl SqliteStorage {
                     strength: row.get(6)?,
                     created_at: row.get(7)?,
                     last_reinforced: row.get(8)?,
-                    access_count: row.get::<_, i64>(9)? as u64,
+                    access_count: row.get::<_, i64>(9)?.cast_unsigned(),
                 })
             })?;
 
@@ -157,6 +172,9 @@ impl SqliteStorage {
     }
 
     /// Get edges to a node
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_edges_to(&self, node_id: &str, node_type: &str) -> Result<Vec<EdgeRecord>> {
         let node_id = node_id.to_string();
         let node_type = node_type.to_string();
@@ -177,7 +195,7 @@ impl SqliteStorage {
                     strength: row.get(6)?,
                     created_at: row.get(7)?,
                     last_reinforced: row.get(8)?,
-                    access_count: row.get::<_, i64>(9)? as u64,
+                    access_count: row.get::<_, i64>(9)?.cast_unsigned(),
                 })
             })?;
 

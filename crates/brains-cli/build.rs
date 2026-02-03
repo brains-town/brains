@@ -7,10 +7,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| format!("failed to locate vendored protoc includes: {error}"))?;
 
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let repo_root = manifest_dir
-        .ancestors()
-        .nth(2)
-        .ok_or("unable to resolve repo root for proto paths")?;
+    let repo_root =
+        manifest_dir.ancestors().nth(2).ok_or("unable to resolve repo root for proto paths")?;
 
     let proto_root = match std::env::var("BRAINS_PROTOCOL_DIR") {
         Ok(dir) => resolve_proto_root(PathBuf::from(dir))?,
@@ -36,14 +34,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.protoc_arg("-I");
     config.protoc_arg(include_path);
 
-    tonic_prost_build::configure()
-        .build_server(false)
-        .build_client(true)
-        .compile_with_config(
-            config,
-            &[types_proto, service_proto],
-            &[proto_root],
-        )?;
+    tonic_prost_build::configure().build_server(false).build_client(true).compile_with_config(
+        config,
+        &[types_proto, service_proto],
+        &[proto_root],
+    )?;
 
     Ok(())
 }

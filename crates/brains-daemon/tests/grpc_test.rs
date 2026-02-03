@@ -1,20 +1,17 @@
 use brains_daemon::proto::{
-    brains_service_client::BrainsServiceClient,
+    AddNoteRequest, GetNoteRequest, SearchCuesRequest, brains_service_client::BrainsServiceClient,
     brains_service_server::BrainsServiceServer,
-    AddNoteRequest,
-    GetNoteRequest,
-    SearchCuesRequest,
 };
 use brains_daemon::service::BrainsServiceImpl;
 use brains_plugin_sqlite::SqliteStorage;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tempfile::TempDir;
-use tokio::sync::oneshot;
 use tokio::net::TcpListener;
-use tokio::time::{sleep, Duration};
-use tonic::transport::{Channel, Endpoint};
+use tokio::sync::oneshot;
+use tokio::time::{Duration, sleep};
 use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::{Channel, Endpoint};
 
 struct TestServer {
     client: BrainsServiceClient<Channel>,
@@ -45,27 +42,16 @@ async fn test_add_get_note() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     let note = response.into_inner();
-    let note_id = note
-        .id
-        .as_ref()
-        .expect("note id should be set")
-        .value
-        .clone();
+    let note_id = note.id.as_ref().expect("note id should be set").value.clone();
 
-    let fetched = server
-        .client
-        .get_note(GetNoteRequest { id: note_id.clone() })
-        .await?
-        .into_inner();
+    let fetched =
+        server.client.get_note(GetNoteRequest { id: note_id.clone() }).await?.into_inner();
 
     assert_eq!(fetched.content, "Test content");
 
     let cues = server
         .client
-        .search_cues(SearchCuesRequest {
-            query: "au".to_string(),
-            limit: 10,
-        })
+        .search_cues(SearchCuesRequest { query: "au".to_string(), limit: 10 })
         .await?
         .into_inner()
         .cues;
@@ -79,9 +65,8 @@ async fn test_add_get_note() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn start_test_server() -> Result<TestServer, Box<dyn std::error::Error>> {
-    let tempdir = tempfile::Builder::new()
-        .prefix("brainsd-")
-        .tempdir_in(std::env::current_dir()?)?;
+    let tempdir =
+        tempfile::Builder::new().prefix("brainsd-").tempdir_in(std::env::current_dir()?)?;
 
     let storage = Arc::new(SqliteStorage::in_memory()?);
     storage.init()?;
@@ -105,22 +90,14 @@ async fn start_test_server() -> Result<TestServer, Box<dyn std::error::Error>> {
 
     let (client, handle) = connect_http(addr, handle).await?;
 
-    Ok(TestServer {
-        client,
-        shutdown: shutdown_tx,
-        handle,
-        _tempdir: tempdir,
-    })
+    Ok(TestServer { client, shutdown: shutdown_tx, handle, _tempdir: tempdir })
 }
 
 async fn connect_http(
     addr: std::net::SocketAddr,
     handle: tokio::task::JoinHandle<anyhow::Result<()>>,
 ) -> Result<
-    (
-        BrainsServiceClient<Channel>,
-        tokio::task::JoinHandle<anyhow::Result<()>>,
-    ),
+    (BrainsServiceClient<Channel>, tokio::task::JoinHandle<anyhow::Result<()>>),
     Box<dyn std::error::Error>,
 > {
     let endpoint = Endpoint::try_from(format!("http://{addr}"))?;

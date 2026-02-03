@@ -6,6 +6,9 @@ use rusqlite::{OptionalExtension, params};
 
 impl SqliteStorage {
     /// Insert a new cue
+    ///
+    /// # Errors
+    /// Returns an error if the database insert fails.
     pub async fn insert_cue(&self, cue: &CueRecord) -> Result<()> {
         let cue = cue.clone();
         self.with_conn(move |conn| {
@@ -26,7 +29,7 @@ impl SqliteStorage {
                     cue.confidence,
                     cue.created_at,
                     cue.last_accessed,
-                    cue.access_count as i64,
+                    cue.access_count.cast_signed(),
                 ],
             )?;
             Ok(())
@@ -35,6 +38,9 @@ impl SqliteStorage {
     }
 
     /// Get a cue by ID
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_cue(&self, id: &str) -> Result<Option<CueRecord>> {
         let id = id.to_string();
         self.with_conn(move |conn| {
@@ -51,7 +57,7 @@ impl SqliteStorage {
                             confidence: row.get(3)?,
                             created_at: row.get(4)?,
                             last_accessed: row.get(5)?,
-                            access_count: row.get::<_, i64>(6)? as u64,
+                            access_count: row.get::<_, i64>(6)?.cast_unsigned(),
                         })
                     },
                 )
@@ -62,6 +68,9 @@ impl SqliteStorage {
     }
 
     /// Get a cue by text (exact match)
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_cue_by_text(&self, text: &str) -> Result<Option<CueRecord>> {
         let text = text.to_string();
         self.with_conn(move |conn| {
@@ -78,7 +87,7 @@ impl SqliteStorage {
                             confidence: row.get(3)?,
                             created_at: row.get(4)?,
                             last_accessed: row.get(5)?,
-                            access_count: row.get::<_, i64>(6)? as u64,
+                            access_count: row.get::<_, i64>(6)?.cast_unsigned(),
                         })
                     },
                 )
@@ -89,8 +98,12 @@ impl SqliteStorage {
     }
 
     /// Search cues by prefix (matches cue text or aliases).
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn search_cues(&self, query: &str, limit: usize) -> Result<Vec<CueRecord>> {
         let query = format!("{query}%");
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.with_conn(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT DISTINCT cues.id, cues.text, cues.canonical, cues.confidence, \
@@ -102,7 +115,7 @@ impl SqliteStorage {
                  LIMIT ?2",
             )?;
 
-            let rows = stmt.query_map(params![query, limit as i64], |row| {
+            let rows = stmt.query_map(params![query, limit], |row| {
                 Ok(CueRecord {
                     id: row.get(0)?,
                     text: row.get(1)?,
@@ -110,7 +123,7 @@ impl SqliteStorage {
                     confidence: row.get(3)?,
                     created_at: row.get(4)?,
                     last_accessed: row.get(5)?,
-                    access_count: row.get::<_, i64>(6)? as u64,
+                    access_count: row.get::<_, i64>(6)?.cast_unsigned(),
                 })
             })?;
 
@@ -125,6 +138,9 @@ impl SqliteStorage {
     }
 
     /// Update an existing cue
+    ///
+    /// # Errors
+    /// Returns an error if the update fails or the cue is missing.
     pub async fn update_cue(&self, cue: &CueRecord) -> Result<()> {
         let cue = cue.clone();
         self.with_conn(move |conn| {
@@ -142,7 +158,7 @@ impl SqliteStorage {
                     cue.canonical,
                     cue.confidence,
                     cue.last_accessed,
-                    cue.access_count as i64,
+                    cue.access_count.cast_signed(),
                 ],
             )?;
 
@@ -156,6 +172,9 @@ impl SqliteStorage {
     }
 
     /// Delete a cue by ID
+    ///
+    /// # Errors
+    /// Returns an error if the delete fails or the cue is missing.
     pub async fn delete_cue(&self, id: &str) -> Result<()> {
         let id = id.to_string();
         self.with_conn(move |conn| {
@@ -169,6 +188,9 @@ impl SqliteStorage {
     }
 
     /// Add an alias to a cue
+    ///
+    /// # Errors
+    /// Returns an error if the insert fails.
     pub async fn add_cue_alias(&self, cue_id: &str, alias: &str) -> Result<()> {
         let cue_id = cue_id.to_string();
         let alias = alias.to_string();
@@ -183,6 +205,9 @@ impl SqliteStorage {
     }
 
     /// Get aliases for a cue
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn get_cue_aliases(&self, cue_id: &str) -> Result<Vec<String>> {
         let cue_id = cue_id.to_string();
         self.with_conn(move |conn| {
@@ -202,6 +227,9 @@ impl SqliteStorage {
     }
 
     /// Find cue ID by alias
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
     pub async fn find_cue_by_alias(&self, alias: &str) -> Result<Option<String>> {
         let alias = alias.to_string();
         self.with_conn(move |conn| {

@@ -1,4 +1,4 @@
-//! SQLite migration runner
+//! `SQLite` migration runner
 
 use crate::Result;
 use chrono::Utc;

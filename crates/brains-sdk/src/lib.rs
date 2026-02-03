@@ -4,11 +4,11 @@
 //!
 //! # Plugin Types
 //!
-//! - **Storage**: Persistence backends (SQLite, Postgres, etc.)
-//! - **KeywordIndex**: Full-text search (FTS5, Tantivy, etc.)
-//! - **GraphIndex**: Edge traversal and path finding
-//! - **VectorIndex**: Semantic similarity search
-//! - **EvidenceResolver**: Validate evidence references (git, files, URLs)
+//! - **Storage**: Persistence backends (`SQLite`, Postgres, etc.)
+//! - **`KeywordIndex`**: Full-text search (FTS5, Tantivy, etc.)
+//! - **`GraphIndex`**: Edge traversal and path finding
+//! - **`VectorIndex`**: Semantic similarity search
+//! - **`EvidenceResolver`**: Validate evidence references (git, files, URLs)
 //!
 //! # Example
 //!

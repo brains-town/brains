@@ -8,14 +8,8 @@ use directories::BaseDirs;
 use hyper_util::rt::TokioIo;
 use proto::brains_service_client::BrainsServiceClient;
 use proto::{
-    AddEdgeRequest,
-    AddCueAliasRequest,
-    AddNoteRequest,
-    LinkCueNoteRequest,
-    NeighborsRequest,
-    SearchRequest,
-    UnlinkCueNoteRequest,
-    UpsertCueRequest,
+    AddCueAliasRequest, AddEdgeRequest, AddNoteRequest, LinkCueNoteRequest, NeighborsRequest,
+    SearchRequest, UnlinkCueNoteRequest, UpsertCueRequest,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -287,13 +281,11 @@ fn resolve_socket_path(socket: Option<PathBuf>) -> Result<PathBuf> {
         return Ok(socket);
     }
 
-    let home = std::env::var("BRAINS_HOME")
-        .map(PathBuf::from)
-        .or_else(|_| {
-            BaseDirs::new()
-                .map(|dirs| dirs.home_dir().join(".brains"))
-                .ok_or_else(|| anyhow::anyhow!("home directory not found"))
-        })?;
+    let home = std::env::var("BRAINS_HOME").map(PathBuf::from).or_else(|_| {
+        BaseDirs::new()
+            .map(|dirs| dirs.home_dir().join(".brains"))
+            .ok_or_else(|| anyhow::anyhow!("home directory not found"))
+    })?;
 
     Ok(home.join("sockets").join("brainsd.sock"))
 }
