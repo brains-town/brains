@@ -3,11 +3,11 @@
 mod proto;
 
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use directories::BaseDirs;
 use hyper_util::rt::TokioIo;
 use proto::brains_service_client::BrainsServiceClient;
-use proto::AddNoteRequest;
+use proto::{AddNoteRequest, SearchRequest};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::net::UnixStream;
@@ -32,7 +32,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Commands {
     Add(AddArgs),
-    Search { query: String },
+    Search(SearchArgs),
     Cue { cue: String },
     Graph { node_id: String },
 }
@@ -59,6 +59,35 @@ struct AddArgs {
     meta: Vec<(String, String)>,
 }
 
+#[derive(Debug, Args)]
+struct SearchArgs {
+    /// Search query
+    query: String,
+
+    /// Context filters (repeatable)
+    #[arg(long)]
+    context: Vec<String>,
+
+    /// Limit results
+    #[arg(long, default_value_t = 20)]
+    limit: u32,
+
+    /// Minimum confidence
+    #[arg(long)]
+    min_confidence: Option<f64>,
+
+    /// Location filter
+    #[arg(long, value_enum)]
+    location: Option<LocationArg>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LocationArg {
+    Working,
+    Archive,
+    Vault,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -66,9 +95,7 @@ async fn main() -> Result<()> {
 
     match cli.command {
         Commands::Add(args) => handle_add(&mut client, args).await?,
-        Commands::Search { .. } => {
-            return Err(anyhow::anyhow!("search command not implemented yet"));
-        }
+        Commands::Search(args) => handle_search(&mut client, args).await?,
         Commands::Cue { .. } => {
             return Err(anyhow::anyhow!("cue command not implemented yet"));
         }
@@ -156,6 +183,46 @@ async fn handle_add(
     println!("Context: {}", response.context_id);
     if let Some(summary) = response.summary {
         println!("Summary: {}", summary);
+    }
+
+    Ok(())
+}
+
+async fn handle_search(
+    client: &mut BrainsServiceClient<Channel>,
+    args: SearchArgs,
+) -> Result<()> {
+    let location = args.location.map(|loc| match loc {
+        LocationArg::Working => proto::NoteLocation::Working as i32,
+        LocationArg::Archive => proto::NoteLocation::Archive as i32,
+        LocationArg::Vault => proto::NoteLocation::Vault as i32,
+    });
+
+    let request = SearchRequest {
+        query: args.query,
+        context_ids: args.context,
+        location,
+        metadata_filters: HashMap::new(),
+        min_confidence: args.min_confidence,
+        limit: args.limit,
+        use_vector: false,
+        use_graph: false,
+        graph_hops: 0,
+    };
+
+    let response = client.search(request).await?.into_inner();
+    if response.results.is_empty() {
+        println!("No results.");
+        return Ok(());
+    }
+
+    for result in response.results {
+        let note = match result.note {
+            Some(note) => note,
+            None => continue,
+        };
+        let note_id = note.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
+        println!("- {} [{:.2}] {}", note_id, result.score, note.content);
     }
 
     Ok(())
