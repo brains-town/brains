@@ -13,7 +13,21 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+anyhow = "1.0.100"
 brains-core = { path = "../brains-core" }
 clap = { version = "4.5.31", features = ["derive"] }
+directories = "6.0.0"
+hyper-util = { version = "0.1.20", features = ["tokio"] }
+prost = "0.14.3"
+prost-types = "0.14.3"
+tokio = { version = "1.49", features = ["macros", "net", "rt-multi-thread"] }
+tonic = { version = "0.14.3", features = ["transport"] }
+tonic-prost = "0.14.3"
+tower = "0.5.3"
 
 [dev-dependencies]
+
+[build-dependencies]
+prost-build = "0.13.5"
+protoc-bin-vendored = "3.2.0"
+tonic-prost-build = "0.14.3"
