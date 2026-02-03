@@ -7,7 +7,14 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use directories::BaseDirs;
 use hyper_util::rt::TokioIo;
 use proto::brains_service_client::BrainsServiceClient;
-use proto::{AddNoteRequest, SearchRequest};
+use proto::{
+    AddCueAliasRequest,
+    AddNoteRequest,
+    LinkCueNoteRequest,
+    SearchRequest,
+    UnlinkCueNoteRequest,
+    UpsertCueRequest,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::net::UnixStream;
@@ -33,7 +40,7 @@ struct Cli {
 enum Commands {
     Add(AddArgs),
     Search(SearchArgs),
-    Cue { cue: String },
+    Cue(CueCommand),
     Graph { node_id: String },
 }
 
@@ -81,6 +88,42 @@ struct SearchArgs {
     location: Option<LocationArg>,
 }
 
+#[derive(Debug, Subcommand)]
+enum CueCommand {
+    Add(CueAddArgs),
+    Alias(CueAliasArgs),
+    Link(CueLinkArgs),
+    Unlink(CueLinkArgs),
+}
+
+#[derive(Debug, Args)]
+struct CueAddArgs {
+    /// Cue text
+    text: String,
+
+    /// Alias to attach (repeatable)
+    #[arg(long)]
+    alias: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+struct CueAliasArgs {
+    /// Cue ID
+    cue_id: String,
+
+    /// Alias value
+    alias: String,
+}
+
+#[derive(Debug, Args)]
+struct CueLinkArgs {
+    /// Cue ID
+    cue_id: String,
+
+    /// Note ID
+    note_id: String,
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum LocationArg {
     Working,
@@ -96,9 +139,7 @@ async fn main() -> Result<()> {
     match cli.command {
         Commands::Add(args) => handle_add(&mut client, args).await?,
         Commands::Search(args) => handle_search(&mut client, args).await?,
-        Commands::Cue { .. } => {
-            return Err(anyhow::anyhow!("cue command not implemented yet"));
-        }
+        Commands::Cue(command) => handle_cue(&mut client, command).await?,
         Commands::Graph { .. } => {
             return Err(anyhow::anyhow!("graph command not implemented yet"));
         }
@@ -223,6 +264,58 @@ async fn handle_search(
         };
         let note_id = note.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
         println!("- {} [{:.2}] {}", note_id, result.score, note.content);
+    }
+
+    Ok(())
+}
+
+async fn handle_cue(
+    client: &mut BrainsServiceClient<Channel>,
+    command: CueCommand,
+) -> Result<()> {
+    match command {
+        CueCommand::Add(args) => {
+            let request = UpsertCueRequest {
+                text: args.text,
+                aliases: args.alias,
+            };
+            let response = client.upsert_cue(request).await?.into_inner();
+            let cue_id = response.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
+            println!("Cue {}", cue_id);
+            println!("Text: {}", response.text);
+            if !response.aliases.is_empty() {
+                println!("Aliases: {}", response.aliases.join(", "));
+            }
+        }
+        CueCommand::Alias(args) => {
+            let request = AddCueAliasRequest {
+                cue_id: args.cue_id,
+                alias: args.alias,
+            };
+            let response = client.add_cue_alias(request).await?.into_inner();
+            let cue_id = response.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
+            println!("Cue {}", cue_id);
+            println!("Text: {}", response.text);
+            if !response.aliases.is_empty() {
+                println!("Aliases: {}", response.aliases.join(", "));
+            }
+        }
+        CueCommand::Link(args) => {
+            let request = LinkCueNoteRequest {
+                cue_id: args.cue_id,
+                note_id: args.note_id,
+            };
+            client.link_cue_note(request).await?;
+            println!("Linked cue to note.");
+        }
+        CueCommand::Unlink(args) => {
+            let request = UnlinkCueNoteRequest {
+                cue_id: args.cue_id,
+                note_id: args.note_id,
+            };
+            client.unlink_cue_note(request).await?;
+            println!("Unlinked cue from note.");
+        }
     }
 
     Ok(())
