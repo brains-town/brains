@@ -1,5 +1,6 @@
 //! Daemon server helpers (unix socket + shutdown).
 
+use crate::metrics;
 use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
@@ -58,10 +59,17 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     storage.init()?;
     let fts = Arc::new(FtsIndex::new(&db_path)?);
     let graph = SqliteGraphIndex::new(&db_path)?;
+    let metrics_port = std::env::var("BRAINS_METRICS_PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(9090);
+    metrics::init_metrics(metrics_port)?;
     spawn_edge_decay_task(Arc::clone(&storage));
     spawn_evidence_validation_task(Arc::clone(&storage));
     spawn_confidence_decay_task(Arc::clone(&storage));
     spawn_cue_canonicalization_task(Arc::clone(&storage));
+
+    tracing::info!("metrics available at http://127.0.0.1:{metrics_port}/metrics");
 
     tracing::info!("brainsd started with db at {:?}", db_path);
 
@@ -146,6 +154,7 @@ async fn validate_evidence(storage: &SqliteStorage) -> anyhow::Result<()> {
 
             match validation {
                 Ok(result) => {
+                    metrics::record_evidence_validation(result.valid, evidence.kind.kind_str());
                     if result.valid {
                         evidence.mark_validated(result.content_hash);
                     } else {

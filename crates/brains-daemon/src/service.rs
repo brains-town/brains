@@ -1,5 +1,6 @@
 //! gRPC service implementation for Brains.
 
+use crate::metrics;
 use crate::proto::{
     self, AddCueAliasRequest, AddEvidenceRequest, AddNoteRequest, ArchiveNoteRequest,
     DeleteNoteRequest, GetNoteRequest, HealthRequest, PromoteNoteRequest, SearchCuesRequest,
@@ -32,6 +33,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 use tonic::{Request, Response, Status};
 
 /// gRPC service implementation backed by `SQLite` storage.
@@ -194,6 +196,8 @@ impl BrainsService for BrainsServiceImpl {
             evidence_items.push(evidence);
         }
         note.evidence = evidence_items;
+
+        metrics::record_note_created();
 
         Ok(Response::new(note_to_proto(&note)))
     }
@@ -428,6 +432,7 @@ impl BrainsService for BrainsServiceImpl {
         &self,
         request: Request<SearchRequest>,
     ) -> Result<Response<proto::SearchResponse>, Status> {
+        let start = Instant::now();
         let req = request.into_inner();
         let limit = if req.limit == 0 { 20 } else { req.limit as usize };
         let query = req.query.trim();
@@ -507,10 +512,16 @@ impl BrainsService for BrainsServiceImpl {
                 }
             }
 
+            let graph_start = Instant::now();
             let graph_candidates =
                 graph_candidates(self.graph.clone(), &seeds, graph_hops, 0.1, graph_limit)
                     .await
                     .map_err(map_core_error)?;
+            metrics::record_graph_traversal(
+                graph_hops,
+                graph_candidates.len(),
+                graph_start.elapsed(),
+            );
 
             let reinforcement = EdgeReinforcement::default();
             for candidate in graph_candidates {
@@ -582,6 +593,7 @@ impl BrainsService for BrainsServiceImpl {
             })
             .collect();
 
+        metrics::record_search(start.elapsed(), proto_results.len());
         Ok(Response::new(proto::SearchResponse { results: proto_results }))
     }
 
@@ -870,6 +882,7 @@ async fn validate_evidence_now(evidence: &mut Evidence) -> Result<(), Status> {
 
     match validation {
         Ok(result) => {
+            metrics::record_evidence_validation(result.valid, evidence.kind.kind_str());
             if result.valid {
                 evidence.mark_validated(result.content_hash);
             } else {
@@ -878,6 +891,7 @@ async fn validate_evidence_now(evidence: &mut Evidence) -> Result<(), Status> {
             }
         }
         Err(error) => {
+            metrics::record_evidence_validation(false, evidence.kind.kind_str());
             tracing::warn!("evidence validation error: {error}");
             evidence.record_failure();
         }
