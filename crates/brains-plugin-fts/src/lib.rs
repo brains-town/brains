@@ -19,7 +19,7 @@ impl FtsIndex {
     /// # Errors
     /// Returns an error if the database cannot be opened or initialized.
     pub fn new(path: impl AsRef<Path>) -> Result<Self> {
-        let conn = Connection::open(path).map_err(map_db_error)?;
+        let conn = Connection::open(path).map_err(|error| map_db_error(&error))?;
         initialize_connection(&conn)?;
         Ok(Self { conn: Arc::new(Mutex::new(conn)) })
     }
@@ -29,7 +29,7 @@ impl FtsIndex {
     /// # Errors
     /// Returns an error if the database cannot be initialized.
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory().map_err(map_db_error)?;
+        let conn = Connection::open_in_memory().map_err(|error| map_db_error(&error))?;
         initialize_connection(&conn)?;
         Ok(Self { conn: Arc::new(Mutex::new(conn)) })
     }
@@ -56,11 +56,13 @@ impl KeywordIndex for FtsIndex {
         let content = content.to_string();
         let summary = summary.unwrap_or("").to_string();
         self.with_conn(move |conn| {
-            conn.execute("DELETE FROM notes_fts WHERE note_id = ?1", params![note_id])?;
+            conn.execute("DELETE FROM notes_fts WHERE note_id = ?1", params![note_id])
+                .map_err(|error| map_db_error(&error))?;
             conn.execute(
                 "INSERT INTO notes_fts (note_id, content, summary) VALUES (?1, ?2, ?3)",
                 params![note_id, content, summary],
-            )?;
+            )
+            .map_err(|error| map_db_error(&error))?;
             Ok(())
         })
         .await
@@ -69,7 +71,8 @@ impl KeywordIndex for FtsIndex {
     async fn remove_note(&self, note_id: &str) -> Result<()> {
         let note_id = note_id.to_string();
         self.with_conn(move |conn| {
-            conn.execute("DELETE FROM notes_fts WHERE note_id = ?1", params![note_id])?;
+            conn.execute("DELETE FROM notes_fts WHERE note_id = ?1", params![note_id])
+                .map_err(|error| map_db_error(&error))?;
             Ok(())
         })
         .await
@@ -82,23 +85,27 @@ impl KeywordIndex for FtsIndex {
         }
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.with_conn(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT note_id, bm25(notes_fts) AS score, \
+            let mut stmt = conn
+                .prepare(
+                    "SELECT note_id, bm25(notes_fts) AS score, \
                         snippet(notes_fts, 1, '[', ']', '...', 10) AS snippet \
                  FROM notes_fts \
                  WHERE notes_fts MATCH ?1 \
                  ORDER BY score \
                  LIMIT ?2",
-            )?;
-            let rows = stmt.query_map(params![query, limit], |row| {
-                let raw_score: f64 = row.get(1)?;
-                let score = 1.0 / (1.0 + raw_score.max(0.0));
-                Ok(KeywordMatch { note_id: row.get(0)?, score, snippet: row.get(2)? })
-            })?;
+                )
+                .map_err(|error| map_db_error(&error))?;
+            let rows = stmt
+                .query_map(params![query, limit], |row| {
+                    let raw_score: f64 = row.get(1)?;
+                    let score = 1.0 / (1.0 + raw_score.max(0.0));
+                    Ok(KeywordMatch { note_id: row.get(0)?, score, snippet: row.get(2)? })
+                })
+                .map_err(|error| map_db_error(&error))?;
 
             let mut matches = Vec::new();
             for row in rows {
-                matches.push(row?);
+                matches.push(row.map_err(|error| map_db_error(&error))?);
             }
             Ok(matches)
         })
@@ -113,7 +120,7 @@ fn initialize_connection(conn: &Connection) -> Result<()> {
          PRAGMA foreign_keys = ON;
          PRAGMA busy_timeout = 5000;",
     )
-    .map_err(map_db_error)?;
+    .map_err(|error| map_db_error(&error))?;
 
     conn.execute_batch(
         "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -122,10 +129,10 @@ fn initialize_connection(conn: &Connection) -> Result<()> {
             summary
         );",
     )
-    .map_err(map_db_error)?;
+    .map_err(|error| map_db_error(&error))?;
     Ok(())
 }
 
-fn map_db_error(error: rusqlite::Error) -> PluginError {
+fn map_db_error(error: &rusqlite::Error) -> PluginError {
     PluginError::Query(error.to_string())
 }

@@ -14,7 +14,7 @@ use brains_core::{Cue, CueId, Note, NoteId, NoteLocation};
 use brains_plugin_fts::FtsIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
-use brains_plugin_traits::{CueRecord, PluginError};
+use brains_plugin_traits::{CueRecord, KeywordIndex, PluginError};
 use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
 use std::cmp::Ordering;
@@ -368,9 +368,8 @@ impl BrainsService for BrainsServiceImpl {
         for cue_match in &cue_matches {
             for note_id in &cue_match.cue.note_ids {
                 let note_id = note_id.to_string();
-                let note = match self.fetch_note_for_search(&note_id, &req).await? {
-                    Some(note) => note,
-                    None => continue,
+                let Some(note) = self.fetch_note_for_search(&note_id, &req).await? else {
+                    continue;
                 };
                 let entry = candidates.entry(note_id.clone()).or_insert(SearchCandidate {
                     note,
@@ -387,9 +386,8 @@ impl BrainsService for BrainsServiceImpl {
 
         for candidate in keyword_candidates {
             let note_id = candidate.note_id.clone();
-            let note = match self.fetch_note_for_search(&note_id, &req).await? {
-                Some(note) => note,
-                None => continue,
+            let Some(note) = self.fetch_note_for_search(&note_id, &req).await? else {
+                continue;
             };
             let entry = candidates.entry(note_id).or_insert(SearchCandidate {
                 note,

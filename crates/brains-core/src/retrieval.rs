@@ -101,8 +101,10 @@ pub fn cue_candidates(query: &str, cues: &[Cue], max_distance: usize) -> Vec<Cue
         }
 
         if let Some((matched_text, distance)) = best {
-            let max_len = query.len().max(matched_text.len()).max(1) as f64;
-            let score = (1.0 - (distance as f64 / max_len)).clamp(0.0, 0.8);
+            let max_len = query.len().max(matched_text.len()).max(1);
+            let max_len = u32::try_from(max_len).unwrap_or(u32::MAX);
+            let distance = u32::try_from(distance).unwrap_or(u32::MAX);
+            let score = (1.0 - (f64::from(distance) / f64::from(max_len))).clamp(0.0, 0.8);
             matches.push(CueMatch {
                 cue: cue.clone(),
                 matched_text,
@@ -150,7 +152,7 @@ pub fn keyword_candidates(matches: Vec<PluginKeywordMatch>) -> Vec<KeywordCandid
 /// Use the best cue match score as the cue component.
 #[must_use]
 pub fn best_cue_score(matches: &[CueMatch]) -> f64 {
-    matches.iter().map(|m| m.score).fold(0.0, |acc, score| acc.max(score))
+    matches.iter().map(|m| m.score).fold(0.0, f64::max)
 }
 
 /// Combine cue and keyword scores with recency and confidence weights.
@@ -172,7 +174,10 @@ pub fn rank_score(
 #[must_use]
 pub fn recency_score(note: &Note, now: DateTime<Utc>) -> f64 {
     let age = now.signed_duration_since(note.last_accessed);
-    let age_days = age.num_seconds().max(0) as f64 / Duration::days(1).num_seconds() as f64;
+    let age_seconds = age.num_seconds().max(0);
+    let age_seconds = u32::try_from(age_seconds).unwrap_or(u32::MAX);
+    let seconds_per_day = u32::try_from(Duration::days(1).num_seconds()).unwrap_or(u32::MAX);
+    let age_days = f64::from(age_seconds) / f64::from(seconds_per_day);
     let decay_days = 30.0;
     (-age_days / decay_days).exp()
 }
