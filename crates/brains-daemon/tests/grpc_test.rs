@@ -4,6 +4,7 @@ use brains_daemon::proto::{
 };
 use brains_daemon::service::BrainsServiceImpl;
 use brains_plugin_fts::FtsIndex;
+use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -72,8 +73,9 @@ async fn start_test_server() -> Result<TestServer, Box<dyn std::error::Error>> {
     let storage = Arc::new(SqliteStorage::in_memory()?);
     storage.init()?;
     let fts = Arc::new(FtsIndex::in_memory()?);
+    let graph = SqliteGraphIndex::in_memory()?;
 
-    let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage, fts));
+    let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage, fts, graph));
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;

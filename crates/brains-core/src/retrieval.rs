@@ -229,7 +229,8 @@ pub async fn graph_candidates<G: GraphIndex>(
             };
 
             let depth = result.depth.max(1);
-            let score = (result.cumulative_strength / depth as f64).clamp(0.0, 1.0);
+            let depth = u32::try_from(depth).unwrap_or(u32::MAX);
+            let score = (result.cumulative_strength / f64::from(depth)).clamp(0.0, 1.0);
             let entry = by_note.entry(note_id.to_string()).or_insert_with(|| GraphCandidate {
                 note_id: note_id.to_string(),
                 score,
@@ -240,8 +241,8 @@ pub async fn graph_candidates<G: GraphIndex>(
 
             if score > entry.score {
                 entry.score = score;
-                entry.path = result.path.clone();
-                entry.edge_ids = result.edge_ids.clone();
+                entry.path.clone_from(&result.path);
+                entry.edge_ids.clone_from(&result.edge_ids);
                 entry.depth = result.depth;
             }
         }

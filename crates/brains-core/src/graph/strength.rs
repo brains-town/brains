@@ -22,7 +22,8 @@ impl EdgeReinforcement {
         if depth == 0 {
             return 0.0;
         }
-        let depth = depth.saturating_sub(1) as i32;
+        let depth = depth.saturating_sub(1);
+        let depth = i32::try_from(depth).unwrap_or(i32::MAX);
         (self.base_amount * self.depth_decay.powi(depth)).clamp(0.0, 1.0)
     }
 
@@ -51,8 +52,10 @@ impl EdgeDecay {
     pub fn amount_for_age(&self, last_reinforced: DateTime<Utc>, now: DateTime<Utc>) -> f64 {
         let age = now.signed_duration_since(last_reinforced);
         let age_seconds = age.num_seconds().max(0);
+        let age_seconds = u32::try_from(age_seconds).unwrap_or(u32::MAX);
         let seconds_per_day = Duration::days(1).num_seconds();
-        let age_days = age_seconds as f64 / seconds_per_day as f64;
+        let seconds_per_day = u32::try_from(seconds_per_day).unwrap_or(u32::MAX);
+        let age_days = f64::from(age_seconds) / f64::from(seconds_per_day);
         let normalized = (age_days / self.half_life_days).clamp(0.0, 1.0);
         (self.max_decay * normalized).clamp(0.0, self.max_decay)
     }

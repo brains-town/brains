@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tokio::task::spawn_blocking;
 
 /// SQLite-backed graph index.
+#[derive(Clone)]
 pub struct SqliteGraphIndex {
     conn: Arc<Mutex<Connection>>,
 }
@@ -61,21 +62,49 @@ impl GraphIndex for SqliteGraphIndex {
     ) -> Result<Vec<Neighbor>> {
         let node_id = node_id.to_string();
         let node_type = node_type.to_string();
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let limit_query = i64::try_from(limit).unwrap_or(i64::MAX);
         self.with_conn(move |conn| {
             let mut neighbors = Vec::new();
             let mut seen = HashSet::new();
 
             match direction {
                 Direction::Outgoing => {
-                    load_outgoing(conn, &node_id, &node_type, limit, &mut neighbors, &mut seen)?;
+                    load_outgoing(
+                        conn,
+                        &node_id,
+                        &node_type,
+                        limit_query,
+                        &mut neighbors,
+                        &mut seen,
+                    )?;
                 }
                 Direction::Incoming => {
-                    load_incoming(conn, &node_id, &node_type, limit, &mut neighbors, &mut seen)?;
+                    load_incoming(
+                        conn,
+                        &node_id,
+                        &node_type,
+                        limit_query,
+                        &mut neighbors,
+                        &mut seen,
+                    )?;
                 }
                 Direction::Both => {
-                    load_outgoing(conn, &node_id, &node_type, limit, &mut neighbors, &mut seen)?;
-                    load_incoming(conn, &node_id, &node_type, limit, &mut neighbors, &mut seen)?;
+                    load_outgoing(
+                        conn,
+                        &node_id,
+                        &node_type,
+                        limit_query,
+                        &mut neighbors,
+                        &mut seen,
+                    )?;
+                    load_incoming(
+                        conn,
+                        &node_id,
+                        &node_type,
+                        limit_query,
+                        &mut neighbors,
+                        &mut seen,
+                    )?;
                 }
             }
 
@@ -85,8 +114,8 @@ impl GraphIndex for SqliteGraphIndex {
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then_with(|| a.edge_id.cmp(&b.edge_id))
             });
-            if neighbors.len() > limit as usize {
-                neighbors.truncate(limit as usize);
+            if neighbors.len() > limit {
+                neighbors.truncate(limit);
             }
 
             Ok(neighbors)

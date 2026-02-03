@@ -31,7 +31,7 @@ impl GraphNode {
         Some(Self::from_parts(id, node_type))
     }
 
-    /// Convert from raw fields (node_id, node_type string).
+    /// Convert from raw fields (`node_id`, `node_type` string).
     ///
     /// # Errors
     /// Returns an error if the node type is invalid.

@@ -20,7 +20,7 @@ use brains_plugin_fts::FtsIndex;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
-use brains_plugin_traits::{CueRecord, Direction, KeywordIndex, PluginError};
+use brains_plugin_traits::{CueRecord, Direction, GraphIndex, KeywordIndex, PluginError};
 use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
 use std::cmp::Ordering;
@@ -33,13 +33,13 @@ use tonic::{Request, Response, Status};
 pub struct BrainsServiceImpl {
     storage: Arc<SqliteStorage>,
     fts: Arc<FtsIndex>,
-    graph: Arc<SqliteGraphIndex>,
+    graph: SqliteGraphIndex,
 }
 
 impl BrainsServiceImpl {
     /// Create a new gRPC service backed by `SQLite` storage.
     #[must_use]
-    pub fn new(storage: Arc<SqliteStorage>, fts: Arc<FtsIndex>, graph: Arc<SqliteGraphIndex>) -> Self {
+    pub fn new(storage: Arc<SqliteStorage>, fts: Arc<FtsIndex>, graph: SqliteGraphIndex) -> Self {
         Self { storage, fts, graph }
     }
 
@@ -116,6 +116,7 @@ impl BrainsServiceImpl {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 #[tonic::async_trait]
 impl BrainsService for BrainsServiceImpl {
     type ExportStream = tonic::codegen::BoxStream<proto::ExportItem>;
@@ -554,17 +555,20 @@ impl BrainsService for BrainsServiceImpl {
             .map_err(map_plugin_error)?;
 
         if let Some(edge_type) = &edge_type_filter {
-            neighbors.retain(|neighbor| neighbor.edge_type.eq_ignore_ascii_case(edge_type.as_str()));
+            neighbors
+                .retain(|neighbor| neighbor.edge_type.eq_ignore_ascii_case(edge_type.as_str()));
         }
 
         let mut results = Vec::new();
         for neighbor in neighbors {
-            let edge_record = self.storage.get_edge(&neighbor.edge_id).await.map_err(map_sqlite_error)?;
+            let edge_record =
+                self.storage.get_edge(&neighbor.edge_id).await.map_err(map_sqlite_error)?;
             let Some(edge_record) = edge_record else {
                 continue;
             };
             let edge = edge_from_record(edge_record).map_err(map_core_error)?;
-            let neighbor_node_type = neighbor.node_type.parse::<NodeType>().map_err(map_core_error)?;
+            let neighbor_node_type =
+                neighbor.node_type.parse::<NodeType>().map_err(map_core_error)?;
 
             results.push(proto::NeighborResult {
                 node_id: neighbor.node_id,

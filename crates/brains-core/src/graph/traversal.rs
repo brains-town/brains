@@ -5,6 +5,8 @@ use crate::{EdgeType, Error, Result};
 use brains_plugin_traits::{Direction, GraphIndex};
 use std::collections::{HashSet, VecDeque};
 
+type FrontierEntry = (GraphNode, usize, Vec<GraphNode>, Vec<String>, f64);
+
 /// Graph traversal helper.
 pub struct GraphTraversal<G> {
     graph: G,
@@ -56,30 +58,22 @@ where
         bfs: bool,
     ) -> Result<Vec<TraversalResult>> {
         let mut visited: HashSet<GraphNode> = HashSet::new();
-        let mut frontier: VecDeque<(GraphNode, usize, Vec<GraphNode>, Vec<String>, f64)> =
-            VecDeque::new();
+        let mut frontier: VecDeque<FrontierEntry> = VecDeque::new();
         let mut results = Vec::new();
 
         visited.insert(seed.clone());
         frontier.push_back((seed.clone(), 0, vec![seed.clone()], Vec::new(), 1.0));
 
-        while let Some((node, depth, path, edge_ids, cumulative)) = if bfs {
-            frontier.pop_front()
-        } else {
-            frontier.pop_back()
-        } {
+        while let Some((node, depth, path, edge_ids, cumulative)) =
+            if bfs { frontier.pop_front() } else { frontier.pop_back() }
+        {
             if depth >= max_depth {
                 continue;
             }
 
             let neighbors = self
                 .graph
-                .neighbors(
-                    node.id(),
-                    node.node_type().as_str(),
-                    Direction::Both,
-                    200,
-                )
+                .neighbors(node.id(), node.node_type().as_str(), Direction::Both, 200)
                 .await
                 .map_err(|error| Error::Storage(error.to_string()))?;
 
@@ -110,7 +104,13 @@ where
                     cumulative_strength: new_strength,
                 });
 
-                frontier.push_back((neighbor_node, depth + 1, new_path, new_edge_ids, new_strength));
+                frontier.push_back((
+                    neighbor_node,
+                    depth + 1,
+                    new_path,
+                    new_edge_ids,
+                    new_strength,
+                ));
             }
         }
 

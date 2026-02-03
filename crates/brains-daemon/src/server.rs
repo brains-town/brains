@@ -3,8 +3,8 @@
 use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
-use brains_core::storage::{edge_from_record, edge_to_record};
 use brains_core::EdgeDecay;
+use brains_core::storage::{edge_from_record, edge_to_record};
 use brains_plugin_fts::FtsIndex;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
@@ -47,7 +47,7 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     let storage = Arc::new(SqliteStorage::new(&db_path)?);
     storage.init()?;
     let fts = Arc::new(FtsIndex::new(&db_path)?);
-    let graph = Arc::new(SqliteGraphIndex::new(&db_path)?);
+    let graph = SqliteGraphIndex::new(&db_path)?;
     spawn_edge_decay_task(Arc::clone(&storage));
 
     tracing::info!("brainsd started with db at {:?}", db_path);

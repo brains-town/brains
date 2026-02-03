@@ -203,6 +203,7 @@ dependencies = [
  "serde_json",
  "strsim",
  "thiserror",
+ "tokio",
  "uuid",
 ]
 
@@ -213,6 +214,7 @@ dependencies = [
  "anyhow",
  "brains-core",
  "brains-plugin-fts",
+ "brains-plugin-graph",
  "brains-plugin-sqlite",
  "brains-plugin-traits",
  "chrono",
@@ -253,6 +255,13 @@ version = "0.1.0"
 [[package]]
 name = "brains-plugin-graph"
 version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "brains-plugin-traits",
+ "parking_lot",
+ "rusqlite",
+ "tokio",
+]
 
 [[package]]
 name = "brains-plugin-sqlite"
