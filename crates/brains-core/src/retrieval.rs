@@ -1,7 +1,9 @@
 //! Retrieval pipeline types and scoring structures.
 
 use crate::{Cue, Note};
+use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 /// The kind of cue match that produced a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,4 +118,30 @@ pub fn cue_candidates(query: &str, cues: &[Cue], max_distance: usize) -> Vec<Cue
             .then_with(|| a.cue.text.cmp(&b.cue.text))
     });
     matches
+}
+
+/// Convert keyword matches into candidate records, keeping the best score per note.
+#[must_use]
+pub fn keyword_candidates(matches: Vec<PluginKeywordMatch>) -> Vec<KeywordCandidate> {
+    let mut by_note: HashMap<String, KeywordCandidate> = HashMap::new();
+    for candidate in matches {
+        let entry = by_note.entry(candidate.note_id.clone()).or_insert_with(|| KeywordCandidate {
+            note_id: candidate.note_id.clone(),
+            score: candidate.score,
+            snippet: candidate.snippet.clone(),
+        });
+        if candidate.score > entry.score {
+            entry.score = candidate.score;
+            entry.snippet = candidate.snippet;
+        }
+    }
+
+    let mut candidates: Vec<KeywordCandidate> = by_note.into_values().collect();
+    candidates.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| a.note_id.cmp(&b.note_id))
+    });
+    candidates
 }
