@@ -137,6 +137,43 @@ impl SqliteStorage {
         .await
     }
 
+    /// List cues with pagination.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub async fn list_cues(&self, limit: usize, offset: usize) -> Result<Vec<CueRecord>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let offset = i64::try_from(offset).unwrap_or(i64::MAX);
+        self.with_conn(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, text, canonical, confidence, created_at, last_accessed, access_count
+                 FROM cues
+                 ORDER BY text
+                 LIMIT ?1 OFFSET ?2",
+            )?;
+
+            let rows = stmt.query_map(params![limit, offset], |row| {
+                Ok(CueRecord {
+                    id: row.get(0)?,
+                    text: row.get(1)?,
+                    canonical: row.get(2)?,
+                    confidence: row.get(3)?,
+                    created_at: row.get(4)?,
+                    last_accessed: row.get(5)?,
+                    access_count: row.get::<_, i64>(6)?.cast_unsigned(),
+                })
+            })?;
+
+            let mut cues = Vec::new();
+            for row in rows {
+                cues.push(row?);
+            }
+
+            Ok(cues)
+        })
+        .await
+    }
+
     /// Update an existing cue
     ///
     /// # Errors

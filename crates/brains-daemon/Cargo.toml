@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 anyhow = "1.0.100"
 brains-core = { path = "../brains-core" }
+brains-plugin-fts = { version = "0.1.0", path = "../brains-plugin-fts" }
 brains-plugin-traits = { path = "../brains-plugin-traits" }
 brains-plugin-sqlite = { version = "0.1.0", path = "../brains-plugin-sqlite" }
 chrono = "0.4.43"

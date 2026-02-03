@@ -5,12 +5,19 @@ use crate::proto::{
     GetNoteRequest, HealthRequest, PromoteNoteRequest, SearchCuesRequest, SearchRequest,
     UpdateNoteRequest, UpsertCueRequest, brains_service_server::BrainsService,
 };
+use brains_core::retrieval::{
+    SearchCandidate, SearchWeights, best_cue_score, confidence_score, cue_candidates,
+    keyword_candidates, rank_score, recency_score,
+};
 use brains_core::storage::{cue_from_record, cue_to_record, note_from_record, note_to_record};
 use brains_core::{Cue, CueId, Note, NoteId, NoteLocation};
+use brains_plugin_fts::FtsIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
-use brains_plugin_traits::CueRecord;
+use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
+use brains_plugin_traits::{CueRecord, PluginError};
 use chrono::{DateTime, Utc};
 use prost_types::Timestamp;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
@@ -19,13 +26,14 @@ use tonic::{Request, Response, Status};
 #[derive(Clone)]
 pub struct BrainsServiceImpl {
     storage: Arc<SqliteStorage>,
+    fts: Arc<FtsIndex>,
 }
 
 impl BrainsServiceImpl {
     /// Create a new gRPC service backed by `SQLite` storage.
     #[must_use]
-    pub fn new(storage: Arc<SqliteStorage>) -> Self {
-        Self { storage }
+    pub fn new(storage: Arc<SqliteStorage>, fts: Arc<FtsIndex>) -> Self {
+        Self { storage, fts }
     }
 
     async fn load_note(&self, note_id: &str) -> Result<Note, Status> {
@@ -80,6 +88,25 @@ impl BrainsServiceImpl {
         }
         Ok(())
     }
+
+    async fn fetch_note_for_search(
+        &self,
+        note_id: &str,
+        req: &SearchRequest,
+    ) -> Result<Option<Note>, Status> {
+        let mut note = match self.storage.get_note(note_id).await.map_err(map_sqlite_error)? {
+            Some(record) => note_from_record(record).map_err(map_core_error)?,
+            None => return Ok(None),
+        };
+        let cue_ids = self.storage.get_cues_for_note(note_id).await.map_err(map_sqlite_error)?;
+        note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
+
+        if !note_matches_filters(&note, req)? {
+            return Ok(None);
+        }
+
+        Ok(Some(note))
+    }
 }
 
 #[tonic::async_trait]
@@ -106,6 +133,10 @@ impl BrainsService for BrainsServiceImpl {
             .insert_note(&note_to_record(&note).map_err(map_core_error)?)
             .await
             .map_err(map_sqlite_error)?;
+        self.fts
+            .index_note(note.id.as_str(), &note.content, note.summary.as_deref())
+            .await
+            .map_err(map_plugin_error)?;
 
         let mut cue_ids = Vec::new();
         let mut seen = HashSet::new();
@@ -161,6 +192,10 @@ impl BrainsService for BrainsServiceImpl {
             .update_note(&note_to_record(&note).map_err(map_core_error)?)
             .await
             .map_err(map_sqlite_error)?;
+        self.fts
+            .index_note(note.id.as_str(), &note.content, note.summary.as_deref())
+            .await
+            .map_err(map_plugin_error)?;
 
         Ok(Response::new(note_to_proto(&note)))
     }
@@ -211,6 +246,7 @@ impl BrainsService for BrainsServiceImpl {
         let req = request.into_inner();
         Self::validate_required(&req.id, "id")?;
         self.storage.delete_note(&req.id).await.map_err(map_sqlite_error)?;
+        self.fts.remove_note(&req.id).await.map_err(map_plugin_error)?;
         Ok(Response::new(()))
     }
 
@@ -315,44 +351,94 @@ impl BrainsService for BrainsServiceImpl {
             return Ok(Response::new(proto::SearchResponse { results: Vec::new() }));
         }
 
-        let records = self.storage.search_cues(query, limit).await.map_err(map_sqlite_error)?;
+        let cue_limit = limit.saturating_mul(50).clamp(50, 1_000);
+        let cue_records = self.storage.list_cues(cue_limit, 0).await.map_err(map_sqlite_error)?;
+        let mut cues = Vec::new();
+        for record in cue_records {
+            cues.push(self.build_cue(record).await?);
+        }
 
-        let mut results: HashMap<String, proto::SearchResult> = HashMap::new();
-        for record in records {
-            if results.len() >= limit {
-                break;
-            }
-            let cue = self.build_cue(record).await?;
-            let cue_proto = cue_to_proto(&cue);
-            for note_id in
-                self.storage.get_notes_for_cue(cue.id.as_str()).await.map_err(map_sqlite_error)?
-            {
-                if results.len() >= limit {
-                    break;
-                }
-                let mut note =
-                    match self.storage.get_note(&note_id).await.map_err(map_sqlite_error)? {
-                        Some(record) => note_from_record(record).map_err(map_core_error)?,
-                        None => continue,
-                    };
-                let cue_ids =
-                    self.storage.get_cues_for_note(&note_id).await.map_err(map_sqlite_error)?;
-                note.cue_ids = cue_ids.into_iter().map(CueId::from_string).collect();
+        let cue_matches = cue_candidates(query, &cues, 2);
+        let keyword_matches: Vec<PluginKeywordMatch> =
+            self.fts.search(query, limit).await.map_err(map_plugin_error)?;
+        let keyword_candidates = keyword_candidates(keyword_matches);
 
-                if !note_matches_filters(&note, &req)? {
-                    continue;
-                }
+        let mut candidates: HashMap<String, SearchCandidate> = HashMap::new();
 
-                let entry = results.entry(note_id.clone()).or_insert_with(|| proto::SearchResult {
-                    note: Some(note_to_proto(&note)),
-                    score: 1.0,
+        for cue_match in &cue_matches {
+            for note_id in &cue_match.cue.note_ids {
+                let note_id = note_id.to_string();
+                let note = match self.fetch_note_for_search(&note_id, &req).await? {
+                    Some(note) => note,
+                    None => continue,
+                };
+                let entry = candidates.entry(note_id.clone()).or_insert(SearchCandidate {
+                    note,
                     matched_cues: Vec::new(),
+                    keyword_score: None,
+                    snippet: None,
+                    score: 0.0,
                 });
-                entry.matched_cues.push(cue_proto.clone());
+                if !entry.matched_cues.iter().any(|m| m.cue.id == cue_match.cue.id) {
+                    entry.matched_cues.push(cue_match.clone());
+                }
             }
         }
 
-        Ok(Response::new(proto::SearchResponse { results: results.into_values().collect() }))
+        for candidate in keyword_candidates {
+            let note_id = candidate.note_id.clone();
+            let note = match self.fetch_note_for_search(&note_id, &req).await? {
+                Some(note) => note,
+                None => continue,
+            };
+            let entry = candidates.entry(note_id).or_insert(SearchCandidate {
+                note,
+                matched_cues: Vec::new(),
+                keyword_score: None,
+                snippet: None,
+                score: 0.0,
+            });
+            entry.keyword_score = Some(candidate.score);
+            entry.snippet = candidate.snippet;
+        }
+
+        let now = Utc::now();
+        let weights = SearchWeights::default();
+        let mut results: Vec<SearchCandidate> = candidates
+            .into_values()
+            .map(|mut candidate| {
+                let cue_score = best_cue_score(&candidate.matched_cues);
+                let keyword_score = candidate.keyword_score.unwrap_or(0.0);
+                let recency = recency_score(&candidate.note, now);
+                let confidence = confidence_score(&candidate.note);
+                candidate.score =
+                    rank_score(cue_score, keyword_score, recency, confidence, weights);
+                candidate
+            })
+            .collect();
+
+        results.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| a.note.id.as_str().cmp(b.note.id.as_str()))
+        });
+        results.truncate(limit);
+
+        let proto_results = results
+            .into_iter()
+            .map(|candidate| proto::SearchResult {
+                note: Some(note_to_proto(&candidate.note)),
+                score: candidate.score,
+                matched_cues: candidate
+                    .matched_cues
+                    .iter()
+                    .map(|matched| cue_to_proto(&matched.cue))
+                    .collect(),
+            })
+            .collect();
+
+        Ok(Response::new(proto::SearchResponse { results: proto_results }))
     }
 
     async fn add_edge(
@@ -532,6 +618,18 @@ fn map_sqlite_error(error: SqliteError) -> Status {
             Status::internal(message)
         }
         SqliteError::Io(message) => Status::internal(message.to_string()),
+    }
+}
+
+fn map_plugin_error(error: PluginError) -> Status {
+    match error {
+        PluginError::NotFound(message) => Status::not_found(message),
+        PluginError::AlreadyExists(message) => Status::already_exists(message),
+        PluginError::InvalidInput(message) => Status::invalid_argument(message),
+        PluginError::Connection(message)
+        | PluginError::Query(message)
+        | PluginError::Internal(message) => Status::internal(message),
+        PluginError::Io(message) => Status::internal(message.to_string()),
     }
 }
 
