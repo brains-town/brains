@@ -13,7 +13,9 @@ use brains_core::storage::{
     cue_from_record, cue_to_record, edge_from_record, edge_to_record, note_from_record,
     note_to_record,
 };
-use brains_core::{Cue, CueId, Edge, EdgeType, GraphNode, NodeType, Note, NoteId, NoteLocation};
+use brains_core::{
+    Cue, CueId, Edge, EdgeReinforcement, EdgeType, GraphNode, NodeType, Note, NoteId, NoteLocation,
+};
 use brains_plugin_fts::FtsIndex;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
@@ -433,11 +435,24 @@ impl BrainsService for BrainsServiceImpl {
                     .await
                     .map_err(map_core_error)?;
 
+            let reinforcement = EdgeReinforcement::default();
             for candidate in graph_candidates {
                 let note_id = candidate.note_id.clone();
                 let Some(note) = self.fetch_note_for_search(&note_id, &req).await? else {
                     continue;
                 };
+                if let Some(edge_id) = candidate.edge_ids.last() {
+                    let edge_record =
+                        self.storage.get_edge(edge_id).await.map_err(map_sqlite_error)?;
+                    if let Some(edge_record) = edge_record {
+                        let mut edge = edge_from_record(edge_record).map_err(map_core_error)?;
+                        reinforcement.reinforce(&mut edge, candidate.depth);
+                        self.storage
+                            .update_edge(&edge_to_record(&edge).map_err(map_core_error)?)
+                            .await
+                            .map_err(map_sqlite_error)?;
+                    }
+                }
                 let entry = candidates.entry(note_id).or_insert(SearchCandidate {
                     note,
                     matched_cues: Vec::new(),

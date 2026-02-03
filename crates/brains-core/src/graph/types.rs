@@ -71,6 +71,7 @@ pub struct TraversalResult {
     pub node: GraphNode,
     pub depth: usize,
     pub path: Vec<GraphNode>,
+    pub edge_ids: Vec<String>,
     pub cumulative_strength: f64,
 }
 
@@ -86,6 +87,11 @@ impl TraversalResult {
             .ok_or_else(|| Error::InvalidInput("traversal path is empty".to_string()))?;
         if last != &self.node {
             return Err(Error::InvalidInput("traversal path does not match node".to_string()));
+        }
+        if self.edge_ids.len() + 1 != self.path.len() {
+            return Err(Error::InvalidInput(
+                "traversal edge path length does not match node path".to_string(),
+            ));
         }
         Ok(())
     }

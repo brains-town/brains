@@ -65,6 +65,7 @@ pub struct GraphCandidate {
     pub note_id: String,
     pub score: f64,
     pub path: Vec<GraphNode>,
+    pub edge_ids: Vec<String>,
     pub depth: usize,
 }
 
@@ -233,12 +234,14 @@ pub async fn graph_candidates<G: GraphIndex>(
                 note_id: note_id.to_string(),
                 score,
                 path: result.path.clone(),
+                edge_ids: result.edge_ids.clone(),
                 depth: result.depth,
             });
 
             if score > entry.score {
                 entry.score = score;
                 entry.path = result.path.clone();
+                entry.edge_ids = result.edge_ids.clone();
                 entry.depth = result.depth;
             }
         }

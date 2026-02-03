@@ -15,7 +15,7 @@ pub use cue::Cue;
 pub use edge::{Edge, EdgeType, NodeType};
 pub use error::Error;
 pub use evidence::{Evidence, EvidenceKind};
-pub use graph::{GraphNode, GraphTraversal, TraversalResult};
+pub use graph::{EdgeReinforcement, GraphNode, GraphTraversal, TraversalResult};
 pub use id::{CueId, EdgeId, EvidenceId, NoteId};
 pub use note::{Note, NoteLocation};
 pub use retrieval::{CueMatch, CueMatchKind, KeywordCandidate, SearchCandidate, SearchWeights};

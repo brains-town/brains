@@ -56,13 +56,14 @@ where
         bfs: bool,
     ) -> Result<Vec<TraversalResult>> {
         let mut visited: HashSet<GraphNode> = HashSet::new();
-        let mut frontier: VecDeque<(GraphNode, usize, Vec<GraphNode>, f64)> = VecDeque::new();
+        let mut frontier: VecDeque<(GraphNode, usize, Vec<GraphNode>, Vec<String>, f64)> =
+            VecDeque::new();
         let mut results = Vec::new();
 
         visited.insert(seed.clone());
-        frontier.push_back((seed.clone(), 0, vec![seed.clone()], 1.0));
+        frontier.push_back((seed.clone(), 0, vec![seed.clone()], Vec::new(), 1.0));
 
-        while let Some((node, depth, path, cumulative)) = if bfs {
+        while let Some((node, depth, path, edge_ids, cumulative)) = if bfs {
             frontier.pop_front()
         } else {
             frontier.pop_back()
@@ -97,16 +98,19 @@ where
 
                 let mut new_path = path.clone();
                 new_path.push(neighbor_node.clone());
+                let mut new_edge_ids = edge_ids.clone();
+                new_edge_ids.push(neighbor.edge_id.clone());
                 let new_strength = cumulative * neighbor.strength;
 
                 results.push(TraversalResult {
                     node: neighbor_node.clone(),
                     depth: depth + 1,
                     path: new_path.clone(),
+                    edge_ids: new_edge_ids.clone(),
                     cumulative_strength: new_strength,
                 });
 
-                frontier.push_back((neighbor_node, depth + 1, new_path, new_strength));
+                frontier.push_back((neighbor_node, depth + 1, new_path, new_edge_ids, new_strength));
             }
         }
 
