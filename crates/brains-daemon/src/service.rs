@@ -7,11 +7,12 @@ use crate::proto::{
 };
 use brains_core::retrieval::{
     SearchCandidate, SearchWeights, best_cue_score, confidence_score, cue_candidates,
-    keyword_candidates, rank_score, recency_score,
+    graph_candidates, keyword_candidates, rank_score, recency_score,
 };
 use brains_core::storage::{cue_from_record, cue_to_record, note_from_record, note_to_record};
-use brains_core::{Cue, CueId, Note, NoteId, NoteLocation};
+use brains_core::{Cue, CueId, GraphNode, Note, NoteId, NoteLocation};
 use brains_plugin_fts::FtsIndex;
+use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::{SqliteError, SqliteStorage};
 use brains_plugin_traits::KeywordMatch as PluginKeywordMatch;
 use brains_plugin_traits::{CueRecord, KeywordIndex, PluginError};
@@ -27,13 +28,14 @@ use tonic::{Request, Response, Status};
 pub struct BrainsServiceImpl {
     storage: Arc<SqliteStorage>,
     fts: Arc<FtsIndex>,
+    graph: Arc<SqliteGraphIndex>,
 }
 
 impl BrainsServiceImpl {
     /// Create a new gRPC service backed by `SQLite` storage.
     #[must_use]
-    pub fn new(storage: Arc<SqliteStorage>, fts: Arc<FtsIndex>) -> Self {
-        Self { storage, fts }
+    pub fn new(storage: Arc<SqliteStorage>, fts: Arc<FtsIndex>, graph: Arc<SqliteGraphIndex>) -> Self {
+        Self { storage, fts, graph }
     }
 
     async fn load_note(&self, note_id: &str) -> Result<Note, Status> {
@@ -375,6 +377,7 @@ impl BrainsService for BrainsServiceImpl {
                     note,
                     matched_cues: Vec::new(),
                     keyword_score: None,
+                    graph_score: None,
                     snippet: None,
                     score: 0.0,
                 });
@@ -393,11 +396,58 @@ impl BrainsService for BrainsServiceImpl {
                 note,
                 matched_cues: Vec::new(),
                 keyword_score: None,
+                graph_score: None,
                 snippet: None,
                 score: 0.0,
             });
             entry.keyword_score = Some(candidate.score);
             entry.snippet = candidate.snippet;
+        }
+
+        let use_graph = req.use_graph || req.graph_hops > 0;
+        if use_graph {
+            let graph_hops = if req.graph_hops == 0 { 1 } else { req.graph_hops as usize };
+            let graph_limit = limit.saturating_mul(10).clamp(20, 1_000);
+            let mut seeds = Vec::new();
+            let mut seen_seeds: HashSet<GraphNode> = HashSet::new();
+
+            for cue_match in &cue_matches {
+                let node = GraphNode::Cue(cue_match.cue.id.clone());
+                if seen_seeds.insert(node.clone()) {
+                    seeds.push(node);
+                }
+            }
+
+            for candidate in candidates.values() {
+                let node = GraphNode::Note(candidate.note.id.clone());
+                if seen_seeds.insert(node.clone()) {
+                    seeds.push(node);
+                }
+            }
+
+            let graph_candidates =
+                graph_candidates(self.graph.clone(), &seeds, graph_hops, 0.1, graph_limit)
+                    .await
+                    .map_err(map_core_error)?;
+
+            for candidate in graph_candidates {
+                let note_id = candidate.note_id.clone();
+                let Some(note) = self.fetch_note_for_search(&note_id, &req).await? else {
+                    continue;
+                };
+                let entry = candidates.entry(note_id).or_insert(SearchCandidate {
+                    note,
+                    matched_cues: Vec::new(),
+                    keyword_score: None,
+                    graph_score: None,
+                    snippet: None,
+                    score: 0.0,
+                });
+                let existing = entry.graph_score.unwrap_or(0.0);
+                if candidate.score > existing {
+                    entry.graph_score = Some(candidate.score);
+                }
+            }
         }
 
         let now = Utc::now();
@@ -407,10 +457,11 @@ impl BrainsService for BrainsServiceImpl {
             .map(|mut candidate| {
                 let cue_score = best_cue_score(&candidate.matched_cues);
                 let keyword_score = candidate.keyword_score.unwrap_or(0.0);
+                let graph_score = candidate.graph_score.unwrap_or(0.0);
                 let recency = recency_score(&candidate.note, now);
                 let confidence = confidence_score(&candidate.note);
                 candidate.score =
-                    rank_score(cue_score, keyword_score, recency, confidence, weights);
+                    rank_score(cue_score, keyword_score, graph_score, recency, confidence, weights);
                 candidate
             })
             .collect();

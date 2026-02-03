@@ -4,6 +4,7 @@ use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
 use brains_plugin_fts::FtsIndex;
+use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -42,10 +43,11 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     let storage = Arc::new(SqliteStorage::new(&db_path)?);
     storage.init()?;
     let fts = Arc::new(FtsIndex::new(&db_path)?);
+    let graph = Arc::new(SqliteGraphIndex::new(&db_path)?);
 
     tracing::info!("brainsd started with db at {:?}", db_path);
 
-    let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage, fts));
+    let service = BrainsServiceServer::new(BrainsServiceImpl::new(storage, fts, graph));
     let socket_path = socket_path(&home);
     serve_unix_socket(socket_path, service).await
 }

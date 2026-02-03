@@ -38,6 +38,7 @@ pub struct SearchCandidate {
     pub note: Note,
     pub matched_cues: Vec<CueMatch>,
     pub keyword_score: Option<f64>,
+    pub graph_score: Option<f64>,
     pub snippet: Option<String>,
     pub score: f64,
 }
@@ -47,13 +48,14 @@ pub struct SearchCandidate {
 pub struct SearchWeights {
     pub cue: f64,
     pub keyword: f64,
+    pub graph: f64,
     pub recency: f64,
     pub confidence: f64,
 }
 
 impl Default for SearchWeights {
     fn default() -> Self {
-        Self { cue: 0.5, keyword: 0.3, recency: 0.1, confidence: 0.1 }
+        Self { cue: 0.45, keyword: 0.25, graph: 0.2, recency: 0.05, confidence: 0.05 }
     }
 }
 
@@ -170,12 +172,14 @@ pub fn best_cue_score(matches: &[CueMatch]) -> f64 {
 pub fn rank_score(
     cue_score: f64,
     keyword_score: f64,
+    graph_score: f64,
     recency_score: f64,
     confidence_score: f64,
     weights: SearchWeights,
 ) -> f64 {
     (weights.cue * cue_score)
         + (weights.keyword * keyword_score)
+        + (weights.graph * graph_score)
         + (weights.recency * recency_score)
         + (weights.confidence * confidence_score)
 }
