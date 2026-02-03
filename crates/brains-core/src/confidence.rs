@@ -30,8 +30,10 @@ pub fn confidence_from_evidence(
         return note.confidence.clamp(policy.min, policy.max);
     }
 
-    let valid_count = evidence.iter().filter(|e| e.validated).count() as f64;
-    let failures = evidence.iter().map(|e| e.validation_failures as f64).sum::<f64>();
+    let valid_count = evidence.iter().filter(|e| e.validated).count();
+    let valid_count = u32::try_from(valid_count).unwrap_or(u32::MAX);
+    let valid_count = f64::from(valid_count);
+    let failures = evidence.iter().map(|e| f64::from(e.validation_failures)).sum::<f64>();
 
     let mut score = policy.base + (valid_count * policy.valid_evidence_boost);
     score -= failures * policy.failure_penalty;

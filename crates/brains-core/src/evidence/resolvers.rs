@@ -33,14 +33,14 @@ impl EvidenceResolver for FileEvidenceResolver {
         let digest = hasher.finalize();
         let computed = format!("{digest:x}");
 
-        if let Some(expected) = hash {
-            if !computed.eq_ignore_ascii_case(&expected) {
-                return Ok(ValidationResult {
-                    valid: false,
-                    message: Some("file hash mismatch".to_string()),
-                    content_hash: Some(computed),
-                });
-            }
+        if let Some(expected) = hash
+            && !computed.eq_ignore_ascii_case(&expected)
+        {
+            return Ok(ValidationResult {
+                valid: false,
+                message: Some("file hash mismatch".to_string()),
+                content_hash: Some(computed),
+            });
         }
 
         Ok(ValidationResult {
@@ -108,7 +108,7 @@ impl EvidenceResolver for UrlEvidenceResolver {
             .headers()
             .get(ETAG)
             .and_then(|value| value.to_str().ok())
-            .map(|value| value.to_string());
+            .map(ToString::to_string);
 
         Ok(ValidationResult {
             valid: true,
@@ -119,5 +119,55 @@ impl EvidenceResolver for UrlEvidenceResolver {
 
     async fn resolve(&self, _reference: &str) -> Result<Option<String>> {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+    use std::path::PathBuf;
+
+    fn temp_path(prefix: &str) -> PathBuf {
+        let file_name = format!("{prefix}-{}.txt", uuid::Uuid::new_v4());
+        std::env::temp_dir().join(file_name)
+    }
+
+    #[tokio::test]
+    async fn file_resolver_validates_hash() {
+        let path = temp_path("brains-evidence");
+        let content = b"evidence for validation";
+
+        tokio::fs::write(&path, content).await.expect("write temp evidence file");
+
+        let mut hasher = Sha256::new();
+        hasher.update(content);
+        let expected = format!("{:x}", hasher.finalize());
+        let reference = format!("file:{}#{}", path.display(), expected);
+
+        let resolver = FileEvidenceResolver;
+        let result = resolver.validate(&reference).await.expect("validate file evidence");
+
+        assert!(result.valid, "expected file evidence to validate");
+        assert_eq!(result.content_hash.as_deref(), Some(expected.as_str()));
+
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+
+    #[tokio::test]
+    async fn file_resolver_detects_mismatch() {
+        let path = temp_path("brains-evidence-mismatch");
+        let content = b"evidence with mismatch";
+
+        tokio::fs::write(&path, content).await.expect("write temp evidence file");
+
+        let reference = format!("file:{}#deadbeef", path.display());
+        let resolver = FileEvidenceResolver;
+        let result = resolver.validate(&reference).await.expect("validate file evidence mismatch");
+
+        assert!(!result.valid, "expected file evidence to report mismatch");
+        assert!(result.content_hash.is_some());
+
+        let _ = tokio::fs::remove_file(&path).await;
     }
 }

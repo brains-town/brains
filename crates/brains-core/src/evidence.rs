@@ -32,14 +32,18 @@ impl EvidenceKind {
         }
     }
 
+    /// Build evidence kind from persisted record fields.
+    ///
+    /// # Errors
+    /// Returns an error if the kind is unknown or the reference format is invalid.
     pub fn from_record(kind: &str, reference: &str, content_hash: Option<String>) -> Result<Self> {
         if let Some(parsed) = EvidenceRef::parse(reference) {
             return Ok(parsed.into());
         }
 
         match kind {
-            "git_commit" => Ok(parse_git_reference(reference)?),
-            "file" => Ok(parse_file_reference(reference)?),
+            "git_commit" => Ok(parse_git_reference(reference)),
+            "file" => Ok(parse_file_reference(reference)),
             "url" => Ok(EvidenceKind::Url { url: reference.to_string() }),
             "code" => parse_code_reference(reference),
             "terminal" => Ok(EvidenceKind::Terminal {
@@ -140,7 +144,7 @@ pub enum EvidenceRef {
 }
 
 impl EvidenceRef {
-    /// Parse from string like "git:abc123" or "file:/path/to/file#sha256".
+    /// Parse from string like "git:abc123" or "<file:/path/to/file#sha256>".
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         let (prefix, rest) = value.split_once(':')?;
@@ -199,14 +203,14 @@ fn format_file_reference(path: &str, hash: Option<&str>) -> String {
     }
 }
 
-fn parse_git_reference(reference: &str) -> Result<EvidenceKind> {
+fn parse_git_reference(reference: &str) -> EvidenceKind {
     let (sha, repo) = split_repo(reference);
-    Ok(EvidenceKind::GitCommit { repo, sha })
+    EvidenceKind::GitCommit { repo, sha }
 }
 
-fn parse_file_reference(reference: &str) -> Result<EvidenceKind> {
+fn parse_file_reference(reference: &str) -> EvidenceKind {
     let (path, hash) = split_hash(reference);
-    Ok(EvidenceKind::File { path, hash })
+    EvidenceKind::File { path, hash }
 }
 
 fn parse_code_reference(reference: &str) -> Result<EvidenceKind> {
