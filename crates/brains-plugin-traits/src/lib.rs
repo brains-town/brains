@@ -10,7 +10,7 @@ pub mod records;
 pub mod storage;
 
 pub use error::PluginError;
-pub use evidence::EvidenceResolver;
+pub use evidence::{EvidenceResolver, ValidationResult};
 pub use index::{
     Direction, GraphIndex, KeywordIndex, KeywordMatch, Neighbor, VectorIndex, VectorMatch,
 };
