@@ -3,9 +3,12 @@
 use crate::proto::brains_service_server::BrainsServiceServer;
 use crate::service::BrainsServiceImpl;
 use anyhow::Context;
-use brains_core::EdgeDecay;
-use brains_core::storage::{edge_from_record, edge_to_record};
+use brains_core::storage::{
+    edge_from_record, edge_to_record, evidence_from_record, evidence_to_record,
+};
+use brains_core::{EdgeDecay, EvidenceKind, FileEvidenceResolver, UrlEvidenceResolver};
 use brains_plugin_fts::FtsIndex;
+use brains_plugin_git::GitEvidenceResolver;
 use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
 use chrono::Utc;
@@ -49,6 +52,7 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     let fts = Arc::new(FtsIndex::new(&db_path)?);
     let graph = SqliteGraphIndex::new(&db_path)?;
     spawn_edge_decay_task(Arc::clone(&storage));
+    spawn_evidence_validation_task(Arc::clone(&storage));
 
     tracing::info!("brainsd started with db at {:?}", db_path);
 
@@ -94,6 +98,69 @@ async fn decay_edges(storage: &SqliteStorage) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+fn spawn_evidence_validation_task(storage: Arc<SqliteStorage>) {
+    tokio::spawn(async move {
+        let mut ticker = interval(Duration::from_secs(60 * 60));
+        loop {
+            ticker.tick().await;
+            if let Err(error) = validate_evidence(&storage).await {
+                tracing::error!("evidence validation failed: {error}");
+            }
+        }
+    });
+}
+
+async fn validate_evidence(storage: &SqliteStorage) -> anyhow::Result<()> {
+    let git_resolver = GitEvidenceResolver::new(default_git_repo_path());
+    let file_resolver = FileEvidenceResolver::default();
+    let url_resolver = UrlEvidenceResolver::default();
+
+    let mut offset = 0usize;
+    let page_size = 200usize;
+
+    loop {
+        let records = storage.list_evidence(page_size, offset).await?;
+        if records.is_empty() {
+            break;
+        }
+
+        for record in records {
+            let mut evidence = evidence_from_record(record)?;
+            let validation = match evidence.kind {
+                EvidenceKind::GitCommit { .. } => git_resolver.validate(&evidence.reference).await,
+                EvidenceKind::File { .. } => file_resolver.validate(&evidence.reference).await,
+                EvidenceKind::Url { .. } => url_resolver.validate(&evidence.reference).await,
+                _ => continue,
+            };
+
+            match validation {
+                Ok(result) => {
+                    if result.valid {
+                        evidence.mark_validated(result.content_hash);
+                    } else {
+                        evidence.content_hash = result.content_hash;
+                        evidence.record_failure();
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!("evidence validation error: {error}");
+                    evidence.record_failure();
+                }
+            }
+
+            storage.update_evidence(&evidence_to_record(&evidence)?).await?;
+        }
+
+        offset = offset.saturating_add(page_size);
+    }
+
+    Ok(())
+}
+
+fn default_git_repo_path() -> Option<PathBuf> {
+    std::env::var("BRAINS_GIT_REPO").ok().map(PathBuf::from)
 }
 
 /// Serve the gRPC service over a unix socket with graceful shutdown.

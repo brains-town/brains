@@ -16,6 +16,7 @@ workspace = true
 anyhow = "1.0.100"
 brains-core = { path = "../brains-core" }
 brains-plugin-fts = { version = "0.1.0", path = "../brains-plugin-fts" }
+brains-plugin-git = { version = "0.1.0", path = "../brains-plugin-git" }
 brains-plugin-graph = { version = "0.1.0", path = "../brains-plugin-graph" }
 brains-plugin-traits = { path = "../brains-plugin-traits" }
 brains-plugin-sqlite = { version = "0.1.0", path = "../brains-plugin-sqlite" }
