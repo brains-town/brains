@@ -8,9 +8,11 @@ use directories::BaseDirs;
 use hyper_util::rt::TokioIo;
 use proto::brains_service_client::BrainsServiceClient;
 use proto::{
+    AddEdgeRequest,
     AddCueAliasRequest,
     AddNoteRequest,
     LinkCueNoteRequest,
+    NeighborsRequest,
     SearchRequest,
     UnlinkCueNoteRequest,
     UpsertCueRequest,
@@ -41,7 +43,7 @@ enum Commands {
     Add(AddArgs),
     Search(SearchArgs),
     Cue(CueCommand),
-    Graph { node_id: String },
+    Graph(GraphCommand),
 }
 
 #[derive(Debug, Args)]
@@ -124,6 +126,71 @@ struct CueLinkArgs {
     note_id: String,
 }
 
+#[derive(Debug, Subcommand)]
+enum GraphCommand {
+    Edge(GraphEdgeArgs),
+    Neighbors(GraphNeighborsArgs),
+}
+
+#[derive(Debug, Args)]
+struct GraphEdgeArgs {
+    /// From node ID
+    from_id: String,
+
+    /// From node type
+    #[arg(long, value_enum)]
+    from_type: NodeTypeArg,
+
+    /// To node ID
+    to_id: String,
+
+    /// To node type
+    #[arg(long, value_enum)]
+    to_type: NodeTypeArg,
+
+    /// Edge type
+    #[arg(long, value_enum)]
+    edge_type: EdgeTypeArg,
+
+    /// Optional strength (0.0 - 1.0)
+    #[arg(long)]
+    strength: Option<f64>,
+}
+
+#[derive(Debug, Args)]
+struct GraphNeighborsArgs {
+    /// Node ID
+    node_id: String,
+
+    /// Node type
+    #[arg(long, value_enum)]
+    node_type: NodeTypeArg,
+
+    /// Optional edge type filter
+    #[arg(long, value_enum)]
+    edge_type: Option<EdgeTypeArg>,
+
+    /// Limit results
+    #[arg(long, default_value_t = 20)]
+    limit: u32,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum NodeTypeArg {
+    Cue,
+    Note,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum EdgeTypeArg {
+    RelatedTo,
+    SolvedBy,
+    CausedBy,
+    DependsOn,
+    LeadsTo,
+    Contradicts,
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum LocationArg {
     Working,
@@ -140,9 +207,7 @@ async fn main() -> Result<()> {
         Commands::Add(args) => handle_add(&mut client, args).await?,
         Commands::Search(args) => handle_search(&mut client, args).await?,
         Commands::Cue(command) => handle_cue(&mut client, command).await?,
-        Commands::Graph { .. } => {
-            return Err(anyhow::anyhow!("graph command not implemented yet"));
-        }
+        Commands::Graph(command) => handle_graph(&mut client, command).await?,
     }
 
     Ok(())
@@ -319,6 +384,67 @@ async fn handle_cue(
     }
 
     Ok(())
+}
+
+async fn handle_graph(
+    client: &mut BrainsServiceClient<Channel>,
+    command: GraphCommand,
+) -> Result<()> {
+    match command {
+        GraphCommand::Edge(args) => {
+            let request = AddEdgeRequest {
+                from_id: args.from_id,
+                from_type: node_type_to_proto(args.from_type),
+                to_id: args.to_id,
+                to_type: node_type_to_proto(args.to_type),
+                edge_type: edge_type_to_proto(args.edge_type),
+                strength: args.strength,
+            };
+            let response = client.add_edge(request).await?.into_inner();
+            let edge_id = response.id.as_ref().map(|id| id.value.as_str()).unwrap_or("<missing>");
+            println!("Edge {}", edge_id);
+        }
+        GraphCommand::Neighbors(args) => {
+            let request = NeighborsRequest {
+                node_id: args.node_id,
+                node_type: node_type_to_proto(args.node_type),
+                edge_type: args.edge_type.map(edge_type_to_proto),
+                limit: args.limit,
+            };
+            let response = client.neighbors(request).await?.into_inner();
+            if response.neighbors.is_empty() {
+                println!("No neighbors found.");
+            } else {
+                for neighbor in response.neighbors {
+                    println!(
+                        "- {} {:?}",
+                        neighbor.node_id,
+                        neighbor.edge.as_ref().map(|edge| edge.edge_type)
+                    );
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn node_type_to_proto(node_type: NodeTypeArg) -> i32 {
+    match node_type {
+        NodeTypeArg::Cue => proto::NodeType::Cue as i32,
+        NodeTypeArg::Note => proto::NodeType::Note as i32,
+    }
+}
+
+fn edge_type_to_proto(edge_type: EdgeTypeArg) -> i32 {
+    match edge_type {
+        EdgeTypeArg::RelatedTo => proto::EdgeType::RelatedTo as i32,
+        EdgeTypeArg::SolvedBy => proto::EdgeType::SolvedBy as i32,
+        EdgeTypeArg::CausedBy => proto::EdgeType::CausedBy as i32,
+        EdgeTypeArg::DependsOn => proto::EdgeType::DependsOn as i32,
+        EdgeTypeArg::LeadsTo => proto::EdgeType::LeadsTo as i32,
+        EdgeTypeArg::Contradicts => proto::EdgeType::Contradicts as i32,
+    }
 }
 
 fn parse_key_val(value: &str) -> Result<(String, String), String> {
