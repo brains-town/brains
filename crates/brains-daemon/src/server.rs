@@ -17,9 +17,11 @@ use brains_plugin_graph::SqliteGraphIndex;
 use brains_plugin_sqlite::SqliteStorage;
 use brains_plugin_traits::EvidenceResolver;
 use chrono::Utc;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use strsim::levenshtein;
 use tokio::net::UnixListener;
 use tokio::time::{Duration, interval};
 use tokio_stream::wrappers::UnixListenerStream;
@@ -59,6 +61,7 @@ pub async fn run_daemon(home: PathBuf) -> anyhow::Result<()> {
     spawn_edge_decay_task(Arc::clone(&storage));
     spawn_evidence_validation_task(Arc::clone(&storage));
     spawn_confidence_decay_task(Arc::clone(&storage));
+    spawn_cue_canonicalization_task(Arc::clone(&storage));
 
     tracing::info!("brainsd started with db at {:?}", db_path);
 
@@ -212,6 +215,106 @@ async fn decay_confidence_for_notes(storage: &SqliteStorage) -> anyhow::Result<(
         }
 
         offset = offset.saturating_add(page_size);
+    }
+
+    Ok(())
+}
+
+fn spawn_cue_canonicalization_task(storage: Arc<SqliteStorage>) {
+    tokio::spawn(async move {
+        let mut ticker = interval(Duration::from_secs(24 * 60 * 60));
+        loop {
+            ticker.tick().await;
+            if let Err(error) = canonicalize_cues(&storage).await {
+                tracing::error!("cue canonicalization failed: {error}");
+            }
+        }
+    });
+}
+
+async fn canonicalize_cues(storage: &SqliteStorage) -> anyhow::Result<()> {
+    let page_size = 200usize;
+    let mut offset = 0usize;
+    let mut cues = Vec::new();
+
+    loop {
+        let batch = storage.list_cues(page_size, offset).await?;
+        if batch.is_empty() {
+            break;
+        }
+        cues.extend(batch);
+        offset = offset.saturating_add(page_size);
+    }
+
+    if cues.len() < 2 {
+        return Ok(());
+    }
+
+    let mut notes_for_cue: HashMap<String, HashSet<String>> = HashMap::new();
+    for cue in &cues {
+        let notes = storage.get_notes_for_cue(&cue.id).await?;
+        notes_for_cue.insert(cue.id.clone(), notes.into_iter().collect());
+    }
+
+    let mut merged = HashSet::new();
+    let mut merged_count = 0usize;
+    let edit_distance_threshold = 3usize;
+    let min_shared_notes = 2usize;
+
+    for i in 0..cues.len() {
+        let cue_a = &cues[i];
+        if merged.contains(&cue_a.id) {
+            continue;
+        }
+
+        for j in (i + 1)..cues.len() {
+            let cue_b = &cues[j];
+            if merged.contains(&cue_b.id) {
+                continue;
+            }
+
+            let distance = levenshtein(&cue_a.text.to_lowercase(), &cue_b.text.to_lowercase());
+            if distance > edit_distance_threshold {
+                continue;
+            }
+
+            let empty = HashSet::new();
+            let notes_a = notes_for_cue.get(&cue_a.id).unwrap_or(&empty);
+            let notes_b = notes_for_cue.get(&cue_b.id).unwrap_or(&empty);
+            let shared = notes_a.intersection(notes_b).count();
+            if shared < min_shared_notes {
+                continue;
+            }
+
+            let (keep, merge) = if cue_a.access_count >= cue_b.access_count {
+                (cue_a, cue_b)
+            } else {
+                (cue_b, cue_a)
+            };
+
+            storage.add_cue_alias(&keep.id, &merge.text).await?;
+            let merge_aliases = storage.get_cue_aliases(&merge.id).await?;
+            for alias in merge_aliases {
+                storage.add_cue_alias(&keep.id, &alias).await?;
+            }
+
+            let mut keep_notes = notes_for_cue.get(&keep.id).cloned().unwrap_or_default();
+            let merge_notes = notes_for_cue.get(&merge.id).cloned().unwrap_or_default();
+            for note_id in &merge_notes {
+                if keep_notes.insert(note_id.clone()) {
+                    storage.link_cue_note(&keep.id, note_id).await?;
+                }
+            }
+            notes_for_cue.insert(keep.id.clone(), keep_notes);
+
+            storage.delete_cue(&merge.id).await?;
+            merged.insert(merge.id.clone());
+            merged_count += 1;
+        }
+    }
+
+    if merged_count > 0 {
+        tracing::info!("cue canonicalization merged {merged_count} cues");
     }
 
     Ok(())
