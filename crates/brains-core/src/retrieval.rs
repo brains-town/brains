@@ -179,3 +179,9 @@ pub fn recency_score(note: &Note, now: DateTime<Utc>) -> f64 {
     let decay_days = 30.0;
     (-age_days / decay_days).exp()
 }
+
+/// Normalize the note confidence into a 0-1 score.
+#[must_use]
+pub fn confidence_score(note: &Note) -> f64 {
+    note.confidence.clamp(0.0, 1.0)
+}
