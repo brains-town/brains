@@ -81,11 +81,19 @@ pub trait Storage: Send + Sync {
     async fn get_cue_by_text(&self, text: &str) -> Result<Option<Cue>>;
     async fn update_cue(&self, cue: &Cue) -> Result<()>;
     async fn delete_cue(&self, id: &str) -> Result<()>;
+    async fn list_cues(&self, filter: &CueFilter) -> Result<Vec<Cue>>;
+
+    async fn add_cue_alias(&self, cue_id: &str, alias: &str) -> Result<()>;
+    async fn get_cue_aliases(&self, cue_id: &str) -> Result<Vec<String>>;
+    async fn get_notes_for_cue(&self, cue_id: &str) -> Result<Vec<NoteId>>;
+    async fn get_cues_for_note(&self, note_id: &str) -> Result<Vec<CueId>>;
+    async fn link_cue_note(&self, cue_id: &str, note_id: &str) -> Result<()>;
 
     async fn insert_edge(&self, edge: &Edge) -> Result<()>;
     async fn get_edge(&self, id: &str) -> Result<Option<Edge>>;
     async fn update_edge(&self, edge: &Edge) -> Result<()>;
     async fn delete_edge(&self, id: &str) -> Result<()>;
+    async fn list_edges(&self, limit: usize, offset: usize) -> Result<Vec<Edge>>;
 
     async fn insert_evidence(&self, evidence: &Evidence) -> Result<()>;
     async fn get_evidence(&self, id: &str) -> Result<Option<Evidence>>;
