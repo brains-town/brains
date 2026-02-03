@@ -32,4 +32,5 @@ tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 tempfile = "3.24.0"
 
 [build-dependencies]
+protoc-bin-vendored = "0.12"
 tonic-prost-build = "0.14.3"
