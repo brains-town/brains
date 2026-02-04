@@ -474,7 +474,7 @@ impl<S: Storage> Importer<S> {
                 stats.replaced += 1;
             }
             (Some(current), ConflictStrategy::Merge) => {
-                let merged = merge_edge(current, edge);
+                let merged = merge_edge(current, &edge);
                 self.storage.update_edge(&merged).await?;
                 stats.merged += 1;
             }
@@ -546,7 +546,7 @@ fn merge_cue(mut current: Cue, incoming: Cue) -> Cue {
     current
 }
 
-fn merge_edge(mut current: Edge, incoming: Edge) -> Edge {
+fn merge_edge(mut current: Edge, incoming: &Edge) -> Edge {
     current.strength = current.strength.max(incoming.strength);
     current.last_reinforced = current.last_reinforced.max(incoming.last_reinforced);
     current.access_count = current.access_count.max(incoming.access_count);

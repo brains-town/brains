@@ -580,7 +580,7 @@ impl BrainsService for BrainsServiceImpl {
         });
         results.truncate(limit);
 
-        let proto_results = results
+        let proto_results: Vec<proto::SearchResult> = results
             .into_iter()
             .map(|candidate| proto::SearchResult {
                 note: Some(note_to_proto(&candidate.note)),

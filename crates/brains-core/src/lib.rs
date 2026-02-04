@@ -1,7 +1,7 @@
 //! Brains Core - Domain model and retrieval logic for the Brains memory system.
 
-pub mod confidence;
 pub mod cache;
+pub mod confidence;
 pub mod cue;
 pub mod edge;
 pub mod error;
@@ -14,10 +14,10 @@ pub mod retrieval;
 pub mod storage;
 
 // Re-exports
+pub use cache::{CacheStats, CachedStorage, CueCache};
 pub use confidence::{
     ConfidenceDecay, ConfidencePolicy, confidence_from_evidence, decay_confidence,
 };
-pub use cache::{CacheStats, CachedStorage, CueCache};
 pub use cue::Cue;
 pub use edge::{Edge, EdgeType, NodeType};
 pub use error::Error;

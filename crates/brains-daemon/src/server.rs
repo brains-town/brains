@@ -270,14 +270,12 @@ async fn canonicalize_cues(storage: &SqliteStorage) -> anyhow::Result<()> {
     let edit_distance_threshold = 3usize;
     let min_shared_notes = 2usize;
 
-    for i in 0..cues.len() {
-        let cue_a = &cues[i];
+    for (i, cue_a) in cues.iter().enumerate() {
         if merged.contains(&cue_a.id) {
             continue;
         }
 
-        for j in (i + 1)..cues.len() {
-            let cue_b = &cues[j];
+        for cue_b in cues.iter().skip(i + 1) {
             if merged.contains(&cue_b.id) {
                 continue;
             }
