@@ -52,4 +52,4 @@ async fn test_my_storage() {
 
 ## License
 
-MIT OR Apache-2.0
+MIT
