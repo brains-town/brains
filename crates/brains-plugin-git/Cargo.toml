@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 brains-plugin-traits = { path = "../brains-plugin-traits" }
-gix = "0.78.0"
+gix = "0.79.0"
 async-trait = "0.1.89"
 tokio = { version = "1.49", features = ["rt"] }
 tracing = "0.1.44"

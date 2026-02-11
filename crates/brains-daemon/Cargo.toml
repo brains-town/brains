@@ -13,7 +13,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-anyhow = "1.0.100"
+anyhow = "1.0.101"
 brains-core = { path = "../brains-core" }
 brains-plugin-fts = { version = "0.1.0", path = "../brains-plugin-fts" }
 brains-plugin-git = { version = "0.1.0", path = "../brains-plugin-git" }
@@ -37,7 +37,7 @@ tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 strsim = "0.11.1"
 
 [dev-dependencies]
-tempfile = "3.24.0"
+tempfile = "3.25.0"
 
 [build-dependencies]
 prost-build = "0.14.3"
