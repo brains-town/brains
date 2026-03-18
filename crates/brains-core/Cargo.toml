@@ -14,14 +14,14 @@ brains-plugin-traits = { version = "0.1.0", path = "../brains-plugin-traits" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 thiserror = "2.0.18"
-chrono = { version = "0.4.43", features = ["serde"] }
+chrono = { version = "0.4.44", features = ["serde"] }
 strsim = "0.11.1"
-uuid = { version = "1.20.0", features = ["v4", "v7", "serde"] }
+uuid = { version = "1.22.0", features = ["v4", "v7", "serde"] }
 sha2 = "0.10.9"
-tokio = { version = "1.49", features = ["fs"] }
-reqwest = { version = "0.13.1", default-features = false, features = ["rustls"] }
-moka = { version = "0.12.13", features = ["future"] }
+tokio = { version = "1.50", features = ["fs"] }
+reqwest = { version = "0.13.2", default-features = false, features = ["rustls"] }
+moka = { version = "0.12.14", features = ["future"] }
 
 [dev-dependencies]
-criterion = "0.8.1"
-tokio = { version = "1.49", features = ["macros", "rt"] }
+criterion = "0.8.2"
+tokio = { version = "1.50", features = ["macros", "rt"] }
