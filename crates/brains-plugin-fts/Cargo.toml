@@ -12,7 +12,7 @@ workspace = true
 async-trait = "0.1.89"
 brains-plugin-traits = { version = "0.1.0", path = "../brains-plugin-traits" }
 parking_lot = "0.12.5"
-rusqlite = { version = "0.38.0", features = ["bundled"] }
+rusqlite = { version = "0.39.0", features = ["bundled"] }
 thiserror = "2.0.18"
-tokio = { version = "1.49", features = ["rt"] }
+tokio = { version = "1.50", features = ["rt"] }
 tracing = "0.1.44"

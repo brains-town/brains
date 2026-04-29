@@ -15,7 +15,7 @@ brains-plugin-traits = { path = "../brains-plugin-traits" }
 async-trait = "0.1.89"
 thiserror = "2.0.18"
 serde = { version = "1.0.228", features = ["derive"] }
-chrono = { version = "0.4.43", features = ["serde"] }
+chrono = { version = "0.4.44", features = ["serde"] }
 
 [dev-dependencies]
-tokio = { version = "1.49", features = ["full", "test-util"] }
+tokio = { version = "1.50", features = ["full", "test-util"] }
